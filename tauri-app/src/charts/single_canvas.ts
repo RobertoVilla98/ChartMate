@@ -1,7 +1,8 @@
 import { axisValues, cellText, getColumn, isNumericColumn, numericValues, rowCount } from '../data/table';
-// @ts-ignore
-import Plotly from 'plotly.js-dist-min';
-import { buildAxisStyle, calculatePeakAnnotations, decimateSeries, decimationTarget, WEBGL_THRESHOLD } from './chart_utils';
+import { averageBars, buildAxisStyle, calculatePeakAnnotations, decimateSeries, decimationTarget, MAX_BARS, MAX_PEAK_DAYS, WEBGL_THRESHOLD } from './chart_utils';
+import { PX_PER_CM, showFigure } from './figure_display';
+import { frameFigure } from './figure_frame';
+import { estimateAxisWidth, stackRightAxes, type FigureMeasure } from './figure_fit';
 import { state, t } from '../core/state';
 import { toISODate } from '../data/loader';
 
@@ -9,17 +10,10 @@ export function updateChart() {
   const chartEl = document.getElementById('plotly-chart');
   if (!chartEl) return;
 
-  const ratio = state.widthCm / state.heightCm;
-  let pxW = 850;
-  let pxH = Math.round(pxW / ratio);
-
-  if (state.preset === 'square') {
-    pxW = 600;
-    pxH = 600;
-  } else if (state.preset === 'single') {
-    pxW = 550;
-    pxH = Math.round(pxW / ratio);
-  }
+  // Physical size: the exports use the same pixels, so the preview matches them exactly.
+  const pxW = Math.round(state.widthCm * PX_PER_CM);
+  const pxH = Math.round(state.heightCm * PX_PER_CM);
+  const notes: string[] = [];
 
   let xVals: any[] = [];
   let traces: any[] = [];
@@ -75,8 +69,13 @@ export function updateChart() {
       // Large series: min-max decimation for lines/areas, WebGL for very large marker clouds.
       let xs: any[] = xVals;
       let ys: (number | null)[] = yVals;
-      if (state.decimateLargeSeries && (tr.chartType === 'line' || tr.chartType === 'area')) {
-        const d = decimateSeries(xVals, yVals, decimationTarget(state.widthCm * 37.795 * 2));
+      if (tr.chartType === 'bar' && yVals.length > MAX_BARS) {
+        const d = averageBars(xVals, yVals, MAX_BARS);
+        xs = d.x;
+        ys = d.y;
+        notes.push(`${tr.column}: ${t('bars_averaged').replace('{k}', String(d.perBar))}`);
+      } else      if (state.decimateLargeSeries && (tr.chartType === 'line' || tr.chartType === 'area')) {
+        const d = decimateSeries(xVals, yVals, decimationTarget(pxW * 2));
         xs = d.x;
         ys = d.y;
         if (d.decimated) decimatedTraces.push(`${tr.column}: ${ys.length.toLocaleString()} / ${yVals.length.toLocaleString()}`);
@@ -107,7 +106,8 @@ export function updateChart() {
       traces.push(traceObj);
 
       if (state.peakMode !== 'none' && yVals.length > 0 && tr.axis === 'y1') {
-        calculatePeakAnnotations(xVals, yVals, state.peakMode, annotations, 'y', decCfg);
+        const drawn = calculatePeakAnnotations(xVals, yVals, state.peakMode, annotations, 'y', decCfg);
+        if (!drawn) notes.push(t('peak_daily_limited').replace('{n}', String(MAX_PEAK_DAYS)));
       }
     });
 
@@ -120,6 +120,11 @@ export function updateChart() {
         y: 0.5,
         showarrow: false,
         font: { size: 13, color: '#64748b' }
+      });
+    } else if (traces.every(tr => !tr.y.some((v: number | null) => v !== null))) {
+      annotations.push({
+        text: t('no_numeric_msg'), xref: 'paper', yref: 'paper', x: 0.5, y: 0.5,
+        showarrow: false, font: { size: 13, color: '#e11d48' }
       });
     }
   } else {
@@ -137,81 +142,16 @@ export function updateChart() {
     });
   }
 
-  const hasY2 = state.traces.some(tr => tr.axis === 'y2');
-  const hasY3 = state.traces.some(tr => tr.axis === 'y3');
-  const hasY4 = state.traces.some(tr => tr.axis === 'y4');
-
-  let rightMargin = state.legendPos === 'right' ? 140 : 35;
-  if (hasY4) rightMargin = Math.max(rightMargin, 155);
-  else if (hasY3) rightMargin = Math.max(rightMargin, 115);
-  else if (hasY2) rightMargin = Math.max(rightMargin, 70);
-
-  let legendObj: any = {
-    orientation: 'h',
-    x: 0.5,
-    y: 1.12,
-    xanchor: 'center',
-    font: { size: state.fontSize - 1, color: '#000000' }
-  };
-  if (state.legendPos === 'right') {
-    legendObj = { orientation: 'v', x: 1.03, y: 1, xanchor: 'left', font: { size: state.fontSize - 1, color: '#000000' } };
-  } else if (state.legendPos === 'bottom') {
-    legendObj = { orientation: 'h', x: 0.5, y: -0.22, xanchor: 'center', font: { size: state.fontSize - 1, color: '#000000' } };
-  } else if (state.legendPos === 'inside') {
-    legendObj = { orientation: 'v', x: 0.98, y: 0.98, xanchor: 'right', yanchor: 'top', bgcolor: 'rgba(255,255,255,0.85)', bordercolor: '#cbd5e1', borderwidth: 1, font: { size: state.fontSize - 1, color: '#000000' } };
-  }
-
-  const layout: any = {
-    width: pxW,
-    height: pxH,
-    margin: { l: 65, r: rightMargin, t: state.legendPos === 'top' ? 42 : 25, b: state.legendPos === 'bottom' ? 75 : 52 },
-    paper_bgcolor: '#ffffff',
-    plot_bgcolor: '#ffffff',
-    font: { family: state.fontFamily, size: state.fontSize, color: '#000000' },
-    showlegend: state.legendPos !== 'none',
-    legend: legendObj,
-    annotations,
-    xaxis: buildAxisStyle(state.xTitle || state.selectedX || 'Time / Parameter', '#000000', undefined, true),
-    yaxis: buildAxisStyle(state.y1Title || 'Primary Y1', '#000000', state.axisScales.y1, false),
-    shapes: []
-  };
-
-  if (hasY2) {
-    layout.yaxis2 = {
-      ...buildAxisStyle(state.y2Title || 'Y2 Axis', '#0284c7', state.axisScales.y2, false),
-      overlaying: 'y',
-      side: 'right',
-      showgrid: false,
-      mirror: false
-    };
-  }
-
-  if (hasY3) {
-    layout.yaxis3 = {
-      ...buildAxisStyle(state.y3Title || 'Y3 Axis', '#d97706', state.axisScales.y3, false),
-      overlaying: 'y',
-      side: 'right',
-      position: 0.93,
-      showgrid: false,
-      mirror: false
-    };
-  }
-
-  if (hasY4) {
-    layout.yaxis4 = {
-      ...buildAxisStyle(state.y4Title || 'Y4 Axis', '#7c3aed', state.axisScales.y4, false),
-      overlaying: 'y',
-      side: 'right',
-      position: 0.86,
-      showgrid: false,
-      mirror: false
-    };
-  }
+  // Right-hand axes in use, from the plot outwards.
+  const axisTitles = { y1: state.y1Title, y2: state.y2Title, y3: state.y3Title, y4: state.y4Title };
+  const defaultColors = { y2: '#0284c7', y3: '#d97706', y4: '#7c3aed' };
+  const rightAxes = (['y2', 'y3', 'y4'] as const).filter(ax => state.traces.some(tr => tr.axis === ax));
+  const shapes: any[] = [];
 
   if (state.comfortBand) {
-    layout.shapes.push({
+    shapes.push({
       type: 'rect',
-      xref: 'paper',
+      xref: 'x domain',
       yref: 'y',
       x0: 0,
       x1: 1,
@@ -223,15 +163,58 @@ export function updateChart() {
     });
   }
 
+  const build = (m: FigureMeasure | null) => {
+    const layout: any = {
+      width: pxW,
+      height: pxH,
+      paper_bgcolor: '#ffffff',
+      plot_bgcolor: '#ffffff',
+      font: { family: state.fontFamily, size: state.fontSize, color: '#000000' },
+      annotations,
+      shapes,
+      xaxis: buildAxisStyle(state.xTitle || state.selectedX || 'Time / Parameter', '#000000', undefined, true),
+      yaxis: buildAxisStyle(state.y1Title || 'Primary Y1', '#000000', state.axisScales.y1, false)
+    };
+    // The box frame would run through the first right-hand axis.
+    if (rightAxes.length > 0) layout.yaxis.mirror = false;
+
+    // Right-hand axes stand side by side outside the plot area, each as wide as its own labels.
+    const est = estimateAxisWidth(state.fontSize);
+    const widths = rightAxes.map(ax => m?.axes[`yaxis${ax[1]}`]?.right || est);
+    const { shifts, total } = stackRightAxes(widths);
+    rightAxes.forEach(ax => {
+      // One series on the axis: the axis takes its colour.
+      const own = state.traces.filter(tr => tr.axis === ax);
+      const color = own.length === 1 ? own[0].color : defaultColors[ax];
+      layout[`yaxis${ax[1]}`] = {
+        ...buildAxisStyle(axisTitles[ax] || own[0].column, color, state.axisScales[ax], false),
+        overlaying: 'y',
+        side: 'right',
+        anchor: 'free',
+        showgrid: false,
+        minor: { showgrid: false },
+        zeroline: false,
+        mirror: false
+      };
+    });
+    const { plotW, areaW } = frameFigure(layout, {
+      fontSize: state.fontSize, legend: state.legendPos, m,
+      left: m?.axes.yaxis?.left || est, right: total
+    });
+    rightAxes.forEach((ax, i) => { layout[`yaxis${ax[1]}`].position = Math.min(1, (plotW + shifts[i]) / areaW); });
+    return { traces, layout };
+  };
+
   // Shown in the interface, never drawn into the exported figure.
   state.decimationInfo = decimatedTraces.length > 0 ? decimatedTraces.join(' · ') : '';
   const t0 = performance.now();
-  Promise.resolve(Plotly.newPlot(chartEl, traces, layout, { responsive: true, displayModeBar: false })).then(() => {
+  showFigure(chartEl, build).then(() => {
     state.renderTiming = { renderMs: performance.now() - t0, points: drawnPoints };
     const el = document.getElementById('render-timing');
     if (el) {
       el.textContent = `${t('render_time_label')} ${state.renderTiming.renderMs.toFixed(0)} ms · ${drawnPoints.toLocaleString()} pts` +
-        (state.decimationInfo ? ` · ${t('decimation_label')} ${state.decimationInfo}` : '');
+        (state.decimationInfo ? ` · ${t('decimation_label')} ${state.decimationInfo}` : '') +
+        notes.map(n => ` · ${n}`).join('');
     }
   });
 }

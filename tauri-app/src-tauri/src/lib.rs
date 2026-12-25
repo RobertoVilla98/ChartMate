@@ -19,12 +19,23 @@ struct DatasetCache {
     last: Mutex<Option<(u64, Arc<Table>)>>,
 }
 
+/// Largest dataset message sent to the interface.
+const UI_BUDGET_BYTES: usize = 512 * 1024 * 1024;
+
 impl DatasetCache {
-    fn store(&self, ds: &ColumnarDataset) -> u64 {
+    /// Frees the previous dataset before a new one is read, so that both are never in memory.
+    fn clear(&self) {
+        *self.last.lock().unwrap() = None;
+    }
+
+    /// Encodes the message for the interface and keeps the whole table (moved, not copied). At most
+    /// `UI_BUDGET_BYTES` are sent: larger datasets crashed the web view. Re-sampling uses all rows.
+    fn encode_and_store(&self, ds: ColumnarDataset) -> Vec<u8> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-        let table = Table { names: ds.columns.clone(), cols: ds.cols.clone(), kind: ds.detected_sep.clone(), notes: vec![] };
+        let msg = ds.encode_head(id, ds.rows_within(UI_BUDGET_BYTES));
+        let table = Table { names: ds.columns, cols: ds.cols, kind: ds.detected_sep, notes: vec![] };
         *self.last.lock().unwrap() = Some((id, Arc::new(table)));
-        id
+        msg
     }
 }
 
@@ -32,9 +43,9 @@ impl DatasetCache {
 /// `tauri-app/src/data/table.ts` (numbers as raw f64, no text conversion, no JSON for the data).
 #[tauri::command(async)]
 fn load_dataset(cache: tauri::State<'_, DatasetCache>, file_path: String, options: Option<ParseOptions>) -> Result<Response, String> {
+    cache.clear();
     let ds = chartmate_io::load_columnar(&file_path, options)?;
-    let id = cache.store(&ds);
-    Ok(Response::new(ds.encode(id)))
+    Ok(Response::new(cache.encode_and_store(ds)))
 }
 
 /// Re-samples the cached raw dataset `dataset_id`.
@@ -50,14 +61,15 @@ fn resample_loaded(
         let guard = cache.last.lock().unwrap();
         match guard.as_ref() {
             Some((id, t)) if *id == dataset_id => t.clone(),
-            _ => return Err("Il dataset non è più in memoria: ricaricare il file.".into()),
+            _ => return Err("The dataset is no longer in memory: reload the file.".into()),
         }
     };
     let ts_idx = table.names.iter().position(|c| c == &timestamp_col).unwrap_or(0);
     let ds = chartmate_io::resampled_dataset(&table, ts_idx, &timestamp_col, &interval, &agg_method);
     // The re-sampled table is derived data: it keeps the source id so that a new re-sampling
     // always starts again from the raw data.
-    Ok(Response::new(ds.encode(dataset_id)))
+    let shown = ds.rows_within(UI_BUDGET_BYTES);
+    Ok(Response::new(ds.encode_head(dataset_id, shown)))
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -154,12 +166,12 @@ fn load_projects_store(app: tauri::AppHandle) -> Result<serde_json::Value, Strin
         return Ok(serde_json::json!({}));
     }
     let content = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Errore lettura file projects.json ({}): {}", path.display(), e))?;
+        .map_err(|e| format!("Error reading projects.json ({}): {}", path.display(), e))?;
     if content.trim().is_empty() {
         return Ok(serde_json::json!({}));
     }
     let val: serde_json::Value = serde_json::from_str(&content)
-        .map_err(|e| format!("Errore decodifica JSON da projects.json: {}", e))?;
+        .map_err(|e| format!("Invalid JSON in projects.json: {}", e))?;
     Ok(val)
 }
 
@@ -167,9 +179,9 @@ fn load_projects_store(app: tauri::AppHandle) -> Result<serde_json::Value, Strin
 fn save_projects_store(app: tauri::AppHandle, data: serde_json::Value) -> Result<(), String> {
     let path = get_projects_file_path(&app);
     let json_str = serde_json::to_string_pretty(&data)
-        .map_err(|e| format!("Errore serializzazione progetti: {}", e))?;
+        .map_err(|e| format!("Error serialising projects: {}", e))?;
     std::fs::write(&path, json_str)
-        .map_err(|e| format!("Errore scrittura file projects.json ({}): {}", path.display(), e))?;
+        .map_err(|e| format!("Error writing projects.json ({}): {}", path.display(), e))?;
     Ok(())
 }
 
@@ -193,7 +205,7 @@ fn test_sql_connection(config: SqlConnectionConfig) -> Result<SqlConnectionStatu
     }
 
     let mut conn = Conn::new(builder)
-        .map_err(|e| format!("Connessione MySQL fallita: {}", e))?;
+        .map_err(|e| format!("MySQL connection failed: {}", e))?;
 
     let latency_ms = start.elapsed().as_millis();
 
@@ -205,7 +217,7 @@ fn test_sql_connection(config: SqlConnectionConfig) -> Result<SqlConnectionStatu
         connected: true,
         latency_ms,
         tables: tables.clone(),
-        message: format!("Connesso in {}ms ({} tabelle trovate)", latency_ms, tables.len()),
+        message: format!("Connected in {} ms ({} tables found)", latency_ms, tables.len()),
     })
 }
 
@@ -235,11 +247,11 @@ fn execute_sql_query(
     }
 
     let mut conn = Conn::new(builder)
-        .map_err(|e| format!("Connessione MySQL fallita: {}", e))?;
+        .map_err(|e| format!("MySQL connection failed: {}", e))?;
 
     let result = conn
         .query_iter(query.trim())
-        .map_err(|e| format!("Errore esecuzione query SQL: {}", e))?;
+        .map_err(|e| format!("SQL query error: {}", e))?;
 
     let columns: Vec<String> = result
         .columns()
@@ -252,7 +264,7 @@ fn execute_sql_query(
     let mut total_rows = 0;
 
     for row_res in result {
-        let row = row_res.map_err(|e| format!("Errore lettura riga SQL: {}", e))?;
+        let row = row_res.map_err(|e| format!("Error reading SQL row: {}", e))?;
         total_rows += 1;
         if rows.len() < limit {
             let mut row_vals = Vec::with_capacity(columns.len());
@@ -284,8 +296,7 @@ fn execute_sql_query(
     let mut table = chartmate_io::table_from_rows(columns, &rows, false);
     table.kind = format!("MySQL ({})", config.database);
     let ds = ColumnarDataset::from_table(table, total_rows, limit);
-    let id = cache.store(&ds);
-    Ok(Response::new(ds.encode(id)))
+    Ok(Response::new(cache.encode_and_store(ds)))
 }
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

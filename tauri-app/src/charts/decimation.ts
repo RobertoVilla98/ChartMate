@@ -45,6 +45,26 @@ export function decimateSeries<T, V extends number | null>(x: T[], y: V[], targe
   return { x: idx.map(i => x[i]), y: idx.map(i => y[i]), decimated: true };
 }
 
+/** Bar traces longer than this are averaged: more bars than pixels cannot be drawn. */
+export const MAX_BARS = 2_000;
+
+/** Mean of consecutive samples, so that at most `maxBars` bars are drawn. */
+export function averageBars<T>(x: T[], y: (number | null)[], maxBars: number): { x: T[]; y: (number | null)[]; perBar: number } {
+  const perBar = Math.max(1, Math.ceil(y.length / maxBars));
+  if (perBar === 1) return { x, y, perBar };
+  const ox: T[] = [], oy: (number | null)[] = [];
+  for (let s = 0; s < y.length; s += perBar) {
+    let sum = 0, n = 0;
+    for (let i = s; i < Math.min(y.length, s + perBar); i++) {
+      const v = y[i];
+      if (v !== null && Number.isFinite(v)) { sum += v; n++; }
+    }
+    ox.push(x[s]);
+    oy.push(n > 0 ? sum / n : null);
+  }
+  return { x: ox, y: oy, perBar };
+}
+
 /** Target number of drawn points for a plot `widthPx` wide: 4 per pixel column (2 min-max pairs). */
 export function decimationTarget(widthPx: number): number {
   return Math.max(2_000, Math.round(widthPx * 4));

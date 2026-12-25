@@ -89,3 +89,46 @@ fn row_limit_convention_none_default_zero_all() {
     assert_eq!(effective_limit(Some(0)), usize::MAX, "0 means all rows");
     assert_eq!(effective_limit(Some(1234)), 1234);
 }
+
+#[test]
+fn head_message_holds_the_first_rows_and_says_so() {
+    let ds = load_columnar(&fixture("sample.csv"), None).unwrap();
+    let (h, cols) = decode(&ds.encode_head(3, 10));
+    assert_eq!(h["n_rows"], 10);
+    assert_eq!(h["total_rows"], 48);
+    assert_eq!(h["truncated"], true);
+    assert_eq!(h["memory_limited"], true);
+    for (a, b) in cols.iter().zip(&ds.cols) {
+        match (a, b) {
+            (Col::Num(x), Col::Num(y)) => assert_eq!(x[..], y[..10]),
+            (Col::Str(x), Col::Str(y)) => assert_eq!(x[..], y[..10]),
+            _ => panic!("column kind changed"),
+        }
+    }
+    // A complete message is not flagged.
+    let (h, _) = decode(&ds.encode(3));
+    assert_eq!(h["memory_limited"], false);
+    assert_eq!(h["truncated"], false);
+}
+
+#[test]
+fn rows_within_a_memory_budget() {
+    let ds = load_columnar(&fixture("sample.csv"), None).unwrap();
+    assert_eq!(ds.rows_within(usize::MAX), 48);
+    let k = ds.rows_within(2_000);
+    assert!(k >= 1 && k < 48, "{k}");
+    assert!(ds.rows_within(4_000) > k);
+    assert_eq!(ds.rows_within(0), 1);
+}
+
+#[test]
+fn csv_that_is_not_utf8_is_read_as_latin1() {
+    let csv = b"citt\xe0,costo \x80\nCant\xf9,12\nMilano,7\n";
+    let (t, n) = chartmate_io::columnar::read_csv_columns(csv, b',', false, 100).unwrap();
+    assert_eq!(n, 2);
+    assert_eq!(t.names, ["città", "costo €"]);
+    match &t.cols[0] {
+        Col::Str(v) => assert_eq!(v[..], ["Cantù".to_string(), "Milano".to_string()]),
+        _ => panic!("text column expected"),
+    }
+}

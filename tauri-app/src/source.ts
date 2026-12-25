@@ -27,8 +27,11 @@ export function nRowsOf(rows: Rows): number {
   return rows.rows?.length ?? 0;
 }
 
+/** Dates and times are not numbers: parseFloat("2024-01-01") would give 2024. */
+const DATE_OR_TIME = /^\s*\d{1,4}(?:[-/:]\d|\.\d{1,2}\.\d)/;
+
 function parseCell(s: string | undefined): number {
-  if (!s) return NaN;
+  if (!s || DATE_OR_TIME.test(s)) return NaN;
   const v = parseFloat(s.indexOf(',') >= 0 ? s.replace(',', '.') : s);
   return v;
 }

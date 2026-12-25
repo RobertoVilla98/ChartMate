@@ -6,17 +6,24 @@ import { updateChart } from '../charts/single_canvas';
 import { getMultiPlotDimensions } from '../core/panels';
 import { state, t } from '../core/state';
 import { attachEventListeners } from '../events/index';
-import { renderCanvasSelectOptions, renderColumnOptions, renderMapSelectOptions, renderMultiPlotSelectOptions, renderPreviewTable } from './render_helpers';
+import { esc, renderCanvasSelectOptions, renderColumnOptions, renderMapSelectOptions, renderMultiPlotSelectOptions, renderPreviewTable } from './render_helpers';
 import { renderEditorialView, renderPhysicsKpiBar, renderPhysicsSidebarContent } from './render_physics';
 import { renderMultiPlotSubTabContent, renderSingleCanvasSubTabContent } from './render_sidebars';
 
 export const appContainer = document.querySelector<HTMLDivElement>('#app')!;
+
+let lastTab = '';
 
 export function renderApp() {
   const mpDims = getMultiPlotDimensions();
   if (state.mpActivePanelIdx >= mpDims.count) {
     state.mpActivePanelIdx = 0;
   }
+
+  // Rebuilding the page must not scroll the panels back to the top while the user works in a tab.
+  const scrolled = [...appContainer.querySelectorAll<HTMLElement>('.view-panel.active .sidebar, .view-panel.active .data-ingestion-view')].map(el => el.scrollTop);
+  const sameTab = lastTab === state.currentTab;
+  lastTab = state.currentTab;
 
   appContainer.innerHTML = `
     <!-- Top Navigation Bar -->
@@ -44,19 +51,20 @@ export function renderApp() {
           <button class="lang-btn ${state.lang === 'en' ? 'active' : ''}" id="btn-lang-en">EN</button>
           <button class="lang-btn ${state.lang === 'it' ? 'active' : ''}" id="btn-lang-it">IT</button>
         </div>
-        <button class="btn btn-primary" id="btn-export">
+        ${state.currentTab !== 'data' ? `
+        <button class="btn btn-primary" id="btn-export" title="${state.currentTab === 'maps' ? t('btn_export_png') : t('btn_export_svg')}">
           <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
           </svg>
-          ${state.currentTab === 'maps' ? t('btn_export_png') : t('btn_export_svg')}
+          ${state.currentTab === 'maps' ? 'PNG' : 'SVG'}
         </button>
-        ${state.currentTab !== 'maps' && state.currentTab !== 'data' ? `
+        ${state.currentTab !== 'maps' ? `
         <button class="btn btn-primary" id="btn-export-pdf" style="margin-left: 6px;" title="Vector PDF, standard fonts, exact physical size">
           PDF
         </button>
         <button class="btn btn-primary" id="btn-export-png" style="margin-left: 6px;" title="${t('btn_export_png_dpi')}">
           PNG
-        </button>
+        </button>` : ''}
         <select id="sel-export-dpi" class="form-select" style="margin-left: 4px; width: auto;" title="${t('btn_export_png_dpi')}">
           <option value="300" ${state.exportDpi === 300 ? 'selected' : ''}>300 dpi</option>
           <option value="600" ${state.exportDpi === 600 ? 'selected' : ''}>600 dpi</option>
@@ -72,7 +80,7 @@ export function renderApp() {
             <div class="sidebar-title">
               <span>${t('proj_title')}</span>
               ${state.activeProject ? `
-                <span class="cm-badge cm-badge-emerald">${t('proj_active')}: ${state.activeProject}</span>
+                <span class="cm-badge cm-badge-emerald">${t('proj_active')}: ${esc(state.activeProject)}</span>
               ` : `
                 <span class="cm-badge cm-badge-sky">${t('proj_new_badge')}</span>
               `}
@@ -83,8 +91,8 @@ export function renderApp() {
               <select class="form-select" id="sel-load-project" style="font-size: 0.8rem;">
                 <option value="">${t('proj_select_placeholder')}</option>
                 ${Object.keys(state.projectsStore).map(p => `
-                  <option value="${p}" ${p === state.activeProject ? 'selected' : ''}>
-                    📁 ${p} (${Object.keys(state.projectsStore[p].canvases || {}).length} ${t('proj_charts_count')})
+                  <option value="${esc(p)}" ${p === state.activeProject ? 'selected' : ''}>
+                    📁 ${esc(p)} (${Object.keys(state.projectsStore[p].canvases || {}).length} ${t('proj_charts_count')})
                   </option>
                 `).join('')}
               </select>
@@ -92,7 +100,7 @@ export function renderApp() {
 
             <div class="form-group" style="margin-bottom: 8px;">
               <label class="form-label" style="font-size: 0.74rem;">${t('proj_name_label')}</label>
-              <input type="text" class="form-input" id="inp-project-name" value="${state.activeProject}" placeholder="${t('proj_name_placeholder')}" style="font-size: 0.82rem;" />
+              <input type="text" class="form-input" id="inp-project-name" value="${esc(state.activeProject)}" placeholder="${t('proj_name_placeholder')}" style="font-size: 0.82rem;" />
             </div>
 
             <div style="display: flex; gap: 6px;">
@@ -132,20 +140,20 @@ export function renderApp() {
                 <div style="font-size: 0.76rem; color: var(--text-muted); margin-top: 2px;">${t('dropzone_sub')}</div>
               </div>
               ${state.filePath ? `
-                <div class="file-path-display">${state.filePath}</div>
+                <div class="file-path-display">${esc(state.filePath)}</div>
                 <div style="margin-top: 6px; display: flex; justify-content: space-between; font-size: 0.75rem;">
                   <span>${t('total_rows')}: <strong>${state.dataset?.total_rows || 0}</strong></span>
                   <span class="cm-badge cm-badge-sky">${state.dataset?.detected_sep || 'Auto'}</span>
                 </div>
                 ${state.dataset?.truncated ? `
                   <div style="margin-top: 6px; font-size: 0.74rem; padding: 6px 8px; border-left: 3px solid var(--rose); background: rgba(225,29,72,0.06); color: #000000;">
-                    ⚠ ${t('truncation_banner').replace('{shown}', rowCount(state.dataset).toLocaleString()).replace('{total}', state.dataset.total_rows.toLocaleString())}
+                    ⚠ ${t(state.dataset.memory_limited ? 'memory_banner' : 'truncation_banner').replace('{shown}', rowCount(state.dataset).toLocaleString()).replaceAll('{total}', state.dataset.total_rows.toLocaleString())}
                   </div>` : ''}
-                ${(state.dataset?.notes || []).filter(n => !state.dataset?.truncated || !n.includes('limite righe')).map(n => `
-                  <div style="margin-top: 4px; font-size: 0.72rem; color: #000000;">ℹ ${n}</div>`).join('')}
+                ${(state.dataset?.notes || []).filter(n => !state.dataset?.truncated || !n.includes('(row limit)')).map(n => `
+                  <div style="margin-top: 4px; font-size: 0.72rem; color: #000000;">ℹ ${esc(n)}</div>`).join('')}
                 ${state.loadTiming ? `
                   <div style="margin-top: 6px; font-size: 0.72rem; color: #000000; font-family: 'JetBrains Mono', monospace;">
-                    ⏱ ${t('load_time_label')} ${state.loadTiming.totalMs.toFixed(0)} ms (${t('parse_time_label')} ${state.loadTiming.parseMs.toFixed(0)} ms) · ${state.loadTiming.rows.toLocaleString()} ${t('preview_rows')}
+                    ⏱ ${t('load_time_label')} ${state.loadTiming.totalMs.toFixed(0)} ms (${t('parse_time_label')} ${state.loadTiming.parseMs.toFixed(0)} ms) · ${state.loadTiming.rows.toLocaleString()} ${t('rows_loaded')}
                   </div>` : ''}
               ` : ''}
               <div class="form-row" style="margin-top: 8px; align-items: flex-end;">
@@ -165,7 +173,7 @@ export function renderApp() {
                 <div class="form-row">
                   <div class="form-group" style="flex: 2;">
                     <label class="form-label">${t('sql_host')}</label>
-                    <input type="text" class="form-input" id="sql-host" value="${state.sqlConfig.host}" placeholder="localhost" />
+                    <input type="text" class="form-input" id="sql-host" value="${esc(state.sqlConfig.host)}" placeholder="localhost" />
                   </div>
                   <div class="form-group" style="flex: 1;">
                     <label class="form-label">${t('sql_port')}</label>
@@ -176,17 +184,17 @@ export function renderApp() {
                 <div class="form-row">
                   <div class="form-group" style="flex: 1;">
                     <label class="form-label">${t('sql_db')}</label>
-                    <input type="text" class="form-input" id="sql-db" value="${state.sqlConfig.database}" placeholder="building_db" />
+                    <input type="text" class="form-input" id="sql-db" value="${esc(state.sqlConfig.database)}" placeholder="building_db" />
                   </div>
                   <div class="form-group" style="flex: 1;">
                     <label class="form-label">${t('sql_user')}</label>
-                    <input type="text" class="form-input" id="sql-user" value="${state.sqlConfig.user}" placeholder="root" />
+                    <input type="text" class="form-input" id="sql-user" value="${esc(state.sqlConfig.user)}" placeholder="root" />
                   </div>
                 </div>
 
                 <div class="form-group">
                   <label class="form-label">${t('sql_pass')}</label>
-                  <input type="password" class="form-input" id="sql-pass" value="${state.sqlConfig.password || ''}" placeholder="••••••••" />
+                  <input type="password" class="form-input" id="sql-pass" value="${esc(state.sqlConfig.password || '')}" placeholder="••••••••" />
                 </div>
 
                 <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px;">
@@ -212,7 +220,7 @@ export function renderApp() {
 
                 <div class="form-group" style="margin-bottom: 8px;">
                   <label class="form-label">${t('sql_query_label')}</label>
-                  <textarea class="sql-editor" id="sql-query-input">${state.sqlQuery}</textarea>
+                  <textarea class="sql-editor" id="sql-query-input">${esc(state.sqlQuery)}</textarea>
                 </div>
 
                 <button class="btn btn-primary" id="btn-sql-exec" style="width: 100%; font-size: 0.78rem;">
@@ -268,7 +276,7 @@ export function renderApp() {
               </div>
               <div class="form-group">
                 <label class="form-label">${t('ts_fmt_label')}</label>
-                <input type="text" class="form-input" id="cfg-ts-format" value="${state.timestampFormat}" placeholder="%Y-%m-%d %H:%M:%S" />
+                <input type="text" class="form-input" id="cfg-ts-format" value="${esc(state.timestampFormat)}" placeholder="%Y-%m-%d %H:%M:%S" />
               </div>
             </div>
           </section>
@@ -289,8 +297,8 @@ export function renderApp() {
                   <option value="5m" ${state.resampleInterval === '5m' ? 'selected' : ''}>5 min (5m)</option>
                   <option value="15m" ${state.resampleInterval === '15m' ? 'selected' : ''}>15 min (15m)</option>
                   <option value="30m" ${state.resampleInterval === '30m' ? 'selected' : ''}>30 min (30m)</option>
-                  <option value="1h" ${state.resampleInterval === '1h' ? 'selected' : ''}>1 hour (1h)</option>
-                  <option value="1d" ${state.resampleInterval === '1d' ? 'selected' : ''}>1 day (24h)</option>
+                  <option value="1h" ${state.resampleInterval === '1h' ? 'selected' : ''}>${t('hour1')}</option>
+                  <option value="1d" ${state.resampleInterval === '1d' ? 'selected' : ''}>${t('day1')}</option>
                 </select>
               </div>
               <div class="form-group" style="flex: 1.3;">
@@ -388,7 +396,7 @@ export function renderApp() {
           <section class="sidebar-section" style="background: #f8fafc; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
             <div class="sidebar-title">
               <span>${t('canvas_saved_title')}</span>
-              <span class="cm-badge cm-badge-emerald">${state.activeCanvas || 'Canvas_1'}</span>
+              <span class="cm-badge cm-badge-emerald">${esc(state.activeCanvas || 'Canvas_1')}</span>
             </div>
             <div style="display: flex; gap: 6px; margin-bottom: 6px;">
               <select class="form-select" id="sel-canvas" style="flex: 1; font-size: 0.8rem; font-weight: 600; padding: 4px 8px;">
@@ -435,7 +443,7 @@ export function renderApp() {
               <span>×</span>
               <input type="number" step="0.5" min="4" max="40" id="inp-canvas-h" value="${state.heightCm}" style="width: 52px; padding: 2px 4px; font-size: 0.76rem; font-weight: 700; border: 1px solid var(--border); border-radius: 4px;" title="Height (cm)" />
               <span>cm</span>
-              <span class="cm-badge cm-badge-emerald">Vector 600 DPI</span>
+              <span class="cm-badge cm-badge-emerald">SVG · PDF · PNG</span>
             </div>
           </div>
 
@@ -452,7 +460,7 @@ export function renderApp() {
           <section class="sidebar-section" style="background: #f8fafc; border-bottom: 1px solid var(--border); padding-bottom: 10px;">
             <div class="sidebar-title">
               <span>${t('mp_saved_title')}</span>
-              <span class="cm-badge cm-badge-emerald">${state.activeMultiPlot || 'MultiPlot_1'}</span>
+              <span class="cm-badge cm-badge-emerald">${esc(state.activeMultiPlot || 'MultiPlot_1')}</span>
             </div>
 
             <div style="display: flex; gap: 6px; margin-bottom: 6px;">
@@ -517,7 +525,7 @@ export function renderApp() {
           <section class="sidebar-section" style="background: #f8fafc; border-bottom: 2px solid var(--border);">
             <div class="sidebar-title">
               <span>${t('map_saved_title')}</span>
-              <span class="cm-badge cm-badge-emerald">${state.activeMap || 'Map_1'}</span>
+              <span class="cm-badge cm-badge-emerald">${esc(state.activeMap || 'Map_1')}</span>
             </div>
 
             <div style="display: flex; gap: 6px; margin-bottom: 6px;">
@@ -546,7 +554,7 @@ export function renderApp() {
               <div style="margin-top: 6px; font-size: 0.72rem; display: flex; justify-content: space-between; align-items: center;">
                 <span style="color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px;">${state.filePath || 'Dataset'}</span>
                 <span class="cm-badge ${state.geoLatCol && state.geoLonCol ? 'cm-badge-emerald' : 'cm-badge-amber'}">
-                  ${state.geoLatCol && state.geoLonCol ? `✓ GPS (${state.geoLatCol}, ${state.geoLonCol})` : '⚠ Select Lat/Lon'}
+                  ${state.geoLatCol && state.geoLonCol ? esc(`✓ GPS (${state.geoLatCol}, ${state.geoLonCol})`) : '⚠ Select Lat/Lon'}
                 </span>
               </div>
             ` : ''}
@@ -718,19 +726,15 @@ export function renderApp() {
             <div class="physics-mode-grid">
               <button class="physics-mode-btn ${state.physicsMode === 'carpet' ? 'active' : ''}" data-physmode="carpet">
                 <span>${t('phys_mode_carpet')}</span>
-                <span class="cm-badge cm-badge-sky">Track 1</span>
               </button>
               <button class="physics-mode-btn ${state.physicsMode === 'comfort' ? 'active' : ''}" data-physmode="comfort">
                 <span>${t('phys_mode_comfort')}</span>
-                <span class="cm-badge cm-badge-emerald">Track 2</span>
               </button>
               <button class="physics-mode-btn ${state.physicsMode === 'duration' ? 'active' : ''}" data-physmode="duration">
                 <span>${t('phys_mode_duration')}</span>
-                <span class="cm-badge cm-badge-amber">Track 3</span>
               </button>
               <button class="physics-mode-btn ${state.physicsMode === 'calib' ? 'active' : ''}" data-physmode="calib">
                 <span>${t('phys_mode_calib')}</span>
-                <span class="cm-badge cm-badge-sky">Track 5</span>
               </button>
             </div>
           </section>
@@ -748,7 +752,7 @@ export function renderApp() {
             </div>
             <div style="display: flex; align-items: center; gap: 10px; font-size: 0.78rem;">
               <span>${t('dim_label')} <strong>${state.widthCm} × ${state.heightCm} cm</strong></span>
-              <span class="cm-badge cm-badge-emerald">600 DPI Journal Ready</span>
+              <span class="cm-badge cm-badge-emerald">SVG · PDF · PNG</span>
             </div>
           </div>
 
@@ -768,6 +772,10 @@ export function renderApp() {
       </div>
     </div>
   `;
+
+  if (sameTab) {
+    appContainer.querySelectorAll<HTMLElement>('.view-panel.active .sidebar, .view-panel.active .data-ingestion-view').forEach((el, i) => { el.scrollTop = scrolled[i] ?? 0; });
+  }
 
   attachEventListeners();
   if (state.currentTab === 'canvas') {

@@ -35,7 +35,7 @@ pub fn read_sas7bdat(path: &str) -> Result<Table, String> {
     use sas7bdat::{CellValue, Dataset};
     use std::ops::ControlFlow;
 
-    let ds = Dataset::open(path).map_err(|e| format!("Impossibile aprire file SAS: {}", e))?;
+    let ds = Dataset::open(path).map_err(|e| format!("Cannot open SAS file: {}", e))?;
     let names: Vec<String> = ds.columns().iter().map(|c| c.name.clone()).collect();
     let ncols = names.len();
     // Per column: numeric values or strings; a column becomes textual on its first text cell.
@@ -83,7 +83,7 @@ pub fn read_sas7bdat(path: &str) -> Result<Table, String> {
             nrows += 1;
             Ok(ControlFlow::Continue(()))
         })
-        .map_err(|e| format!("Errore lettura righe SAS: {}", e))?;
+        .map_err(|e| format!("Error reading SAS rows: {}", e))?;
 
     let mut table = Table::default();
     for (i, name) in names.into_iter().enumerate() {
@@ -92,7 +92,7 @@ pub fn read_sas7bdat(path: &str) -> Result<Table, String> {
             None => table.push(name, Col::Num(std::mem::take(&mut nums[i]))),
         }
     }
-    table.kind = format!("SAS7BDAT ({} colonne, {} righe)", ncols, nrows);
+    table.kind = format!("SAS7BDAT ({} columns, {} rows)", ncols, nrows);
     Ok(table)
 }
 
@@ -162,14 +162,14 @@ fn kind_from_format(ntype: i16, fmt: &str) -> XptKind {
 }
 
 pub fn read_xpt(path: &str) -> Result<Table, String> {
-    let buf = std::fs::read(path).map_err(|e| format!("Impossibile aprire file XPT: {}", e))?;
+    let buf = std::fs::read(path).map_err(|e| format!("Cannot open XPT file: {}", e))?;
     parse_xpt(&buf)
 }
 
 pub fn parse_xpt(buf: &[u8]) -> Result<Table, String> {
     const HDR: &[u8] = b"HEADER RECORD*******";
     if buf.len() < 80 * 8 || !buf.starts_with(HDR) {
-        return Err("File XPT non valido (manca l'intestazione SAS transport)".into());
+        return Err("Invalid XPT file (SAS transport header missing)".into());
     }
     let v8 = &buf[20..28] == b"LIBV8   ";
     let rec = |i: usize| -> &[u8] { &buf[i * 80..((i + 1) * 80).min(buf.len())] };
@@ -194,7 +194,7 @@ pub fn parse_xpt(buf: &[u8]) -> Result<Table, String> {
     // Variable count: 4 digits at columns 55-58 in both v5 and v8 headers.
     let nvars: usize = ascii(&rec(i)[54..58]).parse().unwrap_or(0);
     if nvars == 0 {
-        return Err("XPT: numero di variabili non valido".into());
+        return Err("XPT: invalid number of variables".into());
     }
     let ns_start = (i + 1) * 80;
     let ns_end = ns_start + nvars * namestr_len;
@@ -268,7 +268,7 @@ pub fn parse_xpt(buf: &[u8]) -> Result<Table, String> {
         };
         table.push(v.name.clone(), col);
     }
-    table.kind = format!("SAS transport XPT v{} ({} colonne, {} righe)", if v8 { 8 } else { 5 }, nvars, nobs);
+    table.kind = format!("SAS transport XPT v{} ({} columns, {} rows)", if v8 { 8 } else { 5 }, nvars, nobs);
     Ok(table)
 }
 

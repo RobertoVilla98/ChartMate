@@ -3,8 +3,8 @@
 ## 🎯 Current Release Status: **v0.3.1 — Maintenance & Citation Release** (features of v0.3.0, archived on Zenodo)
 - **Executable Targets**: `ChartMate.exe` and `ChartMate-v0.3.1-windows-x64.exe` (50 MB, version 0.3.1), portable package `ChartMate-v0.3.1-windows-x64.zip` (16 MB: exe, sample data, LICENSE, THIRD_PARTY_NOTICES.md). Verified: zip extracted into an empty folder starts without `WebView2Loader.dll`.
 - **Automated Test Suite**:
-  - Rust I/O engine (`cargo test -p chartmate-io`): **18/18 passed** (13 formats vs CSV reference, binary IPC round trip, re-sampling statistics, row-limit convention).
-  - TypeScript (`npm test`): **29/29 passed** (comfort vs pythermalcomfort, G14, duration/dose, carpet, statistics, decimation, plates, column/row equivalence, plate size, export fonts, T–RH zone, comfort warm-up, G14 monthly energy).
+  - Rust I/O engine (`cargo test -p chartmate-io`): **21/21 passed** (13 formats vs CSV reference, binary IPC round trip, memory-limited messages, Latin-1 CSV, re-sampling statistics, row-limit convention).
+  - TypeScript (`npm test`): **47/47 passed** (figure layout, map helpers, column roles, PNG resolution, PDF text, comfort vs pythermalcomfort, G14, duration/dose, carpet, statistics, decimation, plates, column/row equivalence, plate size, export fonts, T–RH zone, comfort warm-up, G14 monthly energy).
 - **Release documents**: `RELEASE_NOTES.md` (v0.3.1, v0.3.0, v0.2.0), `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`.
 
 ---
@@ -110,3 +110,13 @@ untime\<size>\` and loads it. MSVC builds (CI releases) are unchanged: they link
 - [x] v0.3.0 published on GitHub (installers for Windows, macOS, Linux + portable exe/zip rebuilt from `main`); merged branches deleted, Python/Dash backup kept as tag `legacy-python-dash`.
 - [x] v0.3.1 published (Latest) and archived on Zenodo: concept DOI **10.5281/zenodo.24365419** (all versions), v0.3.1 DOI 10.5281/zenodo.24365420; DOI in `CITATION.cff` (`doi`, `identifiers`) and README (badge, APA/BibTeX).
 - [x] Local `CLAUDE.md` (imports `AGENTS.md`, lists the tracking files, git and release procedure); `.gitignore` extended (CLAUDE.md, handoff and personal guides, logs, OS/editor files).
+
+### Figure layout, maps, exports and large tables (2026-12-26, not released yet)
+- [x] Layout from measured text sizes (`charts/figure_fit.ts`, `figure_display.ts`, `figure_frame.ts`): 2-4 Y axes, legends in every position, 8.5-17 cm widths, MultiPlot from 1x2 to 3x3, building-physics figures and plates.
+- [x] Maps: category colours, percentile colour range, density scale, view fitted to the points; five basemaps checked.
+- [x] Default columns from their names (`data/column_roles.ts`); axis titles follow the series (`core/axis_titles.ts`).
+- [x] Exports: bundled fonts and dpi in PNG (`charts/png_export.ts`, `png_dpi.ts`), right font family and subscripts in PDF.
+- [x] Backend: tables larger than the interface memory budget (512 MiB) are shown in part, re-sampling uses all rows; checked on 1.57 million rows x 116 columns.
+- [x] Native confirmation before deleting; projects restore MultiPlot and maps; file drop.
+- [x] Checked in the native application (development build and production executable alone in an empty folder).
+- [ ] MySQL connection against a real server.

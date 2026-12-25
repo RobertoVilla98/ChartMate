@@ -1,8 +1,18 @@
+// The browser confirm() is replaced by Tauri with one that returns a promise: this one is awaited.
+import { confirm } from '@tauri-apps/plugin-dialog';
 import { updateMultiPlotChart } from '../charts/multiplot';
 import { ensurePanelNormalized, getMultiPlotDimensions, getPanelLetter } from '../core/panels';
-import { DEFAULT_PALETTE, MP_PRESETS, state } from '../core/state';
-import { persistProjectsStore, saveMultiPlot } from '../data/persistence';
+import { followSeries } from '../core/axis_titles';
+import type { MultiPlotPanelConfig } from '../core/types';
+import { DEFAULT_PALETTE, MP_PRESETS, state, t } from '../core/state';
+import { applyMultiPlotConfig, persistProjectsStore, saveMultiPlot } from '../data/persistence';
 import { renderApp } from '../ui/render_app';
+
+function syncPanelTitles(p: MultiPlotPanelConfig) {
+  const cols = state.dataset?.columns ?? [];
+  p.yTitle = followSeries(p.yTitle, p.traces.filter(tr => tr.axis !== 'y2').map(tr => tr.column), cols);
+  p.y2Title = followSeries(p.y2Title ?? '', p.traces.filter(tr => tr.axis === 'y2').map(tr => tr.column), cols);
+}
 
 export function attachMultiPlotEvents() {
   // MultiPlot Studio Listeners
@@ -156,9 +166,7 @@ export function attachMultiPlotEvents() {
       lineWidth: 1.9,
       lineDash: p.traces.length === 0 ? 'solid' : 'dash'
     });
-    if (p.traces.length === 1 && (!p.yTitle || p.yTitle.startsWith('Panel'))) {
-      p.yTitle = col;
-    }
+    syncPanelTitles(p);
     renderApp();
   });
 
@@ -168,9 +176,7 @@ export function attachMultiPlotEvents() {
       const p = ensurePanelNormalized(state.mpActivePanelIdx);
       if (p.traces[tIdx]) {
         p.traces[tIdx].column = (e.target as HTMLSelectElement).value;
-        if (tIdx === 0 && (!p.yTitle || p.yTitle.startsWith('Panel'))) {
-          p.yTitle = p.traces[tIdx].column;
-        }
+        syncPanelTitles(p);
         renderApp();
       }
     });
@@ -181,6 +187,7 @@ export function attachMultiPlotEvents() {
       const tIdx = parseInt((e.target as HTMLElement).getAttribute('data-mptidx') || '0', 10);
       const p = ensurePanelNormalized(state.mpActivePanelIdx);
       p.traces.splice(tIdx, 1);
+      syncPanelTitles(p);
       renderApp();
     });
   });
@@ -191,7 +198,8 @@ export function attachMultiPlotEvents() {
       const p = ensurePanelNormalized(state.mpActivePanelIdx);
       if (p.traces[tIdx]) {
         p.traces[tIdx].axis = (e.target as HTMLSelectElement).value as any;
-        updateMultiPlotChart();
+        syncPanelTitles(p);
+        renderApp();
       }
     });
   });
@@ -257,23 +265,7 @@ export function attachMultiPlotEvents() {
   document.getElementById('sel-multiplot')?.addEventListener('change', async (e) => {
     const mpName = (e.target as HTMLSelectElement).value;
     if (mpName && state.activeProject && state.projectsStore[state.activeProject]?.multiplots?.[mpName]) {
-      const cfg = state.projectsStore[state.activeProject].multiplots![mpName];
-      state.activeMultiPlot = cfg.name;
-      state.mpTopology = cfg.topology;
-      state.mpCustomRows = cfg.custom_rows || 2;
-      state.mpCustomCols = cfg.custom_cols || 2;
-      state.mpShareX = cfg.share_x;
-      state.mpShareY = !!cfg.share_y;
-      state.mpAutoLettering = cfg.auto_lettering;
-      state.mpLetterPos = cfg.letter_pos || 'outside_top';
-      state.mpLegendMode = cfg.legend_mode || 'per_panel';
-      state.mpMacroX = cfg.macro_x_label || '';
-      state.mpMacroY = cfg.macro_y_label || '';
-      if (cfg.grid_frame) state.gridFrame = { ...cfg.grid_frame };
-      state.mpPreset = cfg.preset as any;
-      state.mpWidthCm = cfg.width_cm;
-      state.mpHeightCm = cfg.height_cm;
-      state.mpPanels = JSON.parse(JSON.stringify(cfg.panels));
+      applyMultiPlotConfig(state.projectsStore[state.activeProject].multiplots![mpName]);
       renderApp();
     }
   });
@@ -283,7 +275,7 @@ export function attachMultiPlotEvents() {
   });
 
   document.getElementById('btn-new-multiplot')?.addEventListener('click', async () => {
-    const newName = prompt('Enter new MultiPlot name:', `MultiPlot_${Date.now().toString().slice(-3)}`);
+    const newName = prompt(t('prompt_multiplot'), `MultiPlot_${Date.now().toString().slice(-3)}`);
     if (newName && newName.trim()) {
       state.activeMultiPlot = newName.trim();
       await saveMultiPlot(newName.trim());
@@ -292,6 +284,7 @@ export function attachMultiPlotEvents() {
 
   document.getElementById('btn-delete-multiplot')?.addEventListener('click', async () => {
     if (!state.activeProject || !state.projectsStore[state.activeProject]?.multiplots) return;
+    if (!await confirm(t('confirm_delete').replace('{name}', state.activeMultiPlot))) return;
     delete state.projectsStore[state.activeProject].multiplots![state.activeMultiPlot];
     await persistProjectsStore();
     renderApp();

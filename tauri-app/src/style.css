@@ -1,5 +1,4 @@
 /* ChartMate Clean Scientific Design Tokens */
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600;700&display=swap');
 
 :root {
   --bg-app: #f8fafc;
@@ -51,7 +50,8 @@ header.cm-navbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 24px;
+  gap: 12px;
+  padding: 8px 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
@@ -79,7 +79,10 @@ header.cm-navbar {
 
 .nav-tabs {
   display: flex;
-  gap: 8px;
+  flex: 1;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
 }
 
 .nav-btn {
@@ -392,10 +395,18 @@ table.cm-table tr:hover {
 
 .chart-viewport {
   flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
+  flex-direction: column;
+  align-items: safe center;
+  justify-content: safe center;
+  padding: 16px;
+  overflow: auto;
+}
+
+.plate-viewport {
+  display: flex;
+  justify-content: safe center;
   overflow: auto;
 }
 
@@ -403,7 +414,6 @@ table.cm-table tr:hover {
   background: #ffffff;
   box-shadow: var(--shadow-md);
   border-radius: 4px;
-  transition: all 0.2s ease;
 }
 
 /* Timeframe Quick Buttons */
@@ -837,5 +847,25 @@ textarea.sql-editor:focus {
   font-size: 0.76rem;
 }
 
+/* Compact interface below 1500 px: labels stay on one line instead of wrapping to three. */
+.canvas-container, .data-ingestion-view { min-width: 0; }
+.canvas-toolbar { gap: 10px; flex-wrap: wrap; }
+.cm-badge, .btn, .preset-btn { white-space: nowrap; }
+.sidebar { flex: none; }
 
+@media (max-width: 1500px) {
+  .brand-badge { display: none; }
+  .nav-btn { padding: 6px 8px; font-size: 0.8rem; white-space: nowrap; }
+  .sidebar { width: 380px; }
+}
 
+@media (max-width: 1320px) {
+  .brand span { display: none; }
+  .nav-btn { padding: 6px 6px; font-size: 0.76rem; }
+}
+
+/* Long column names must not widen the sidebar. */
+.sidebar { overflow-x: hidden; }
+.sidebar select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.nav-tabs { overflow-x: auto; justify-content: safe center; scrollbar-width: none; }
+.subtab-btn { white-space: normal; line-height: 1.15; }

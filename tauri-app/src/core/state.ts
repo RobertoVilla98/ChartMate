@@ -199,7 +199,7 @@ export const state: AppState = {
     viewMode: 'series',
     standard: 'hourly',
     showBoxOnChart: true,
-    decimals: '2'
+    decimals: 'auto'
   },
   calibMetrics: {
     n: 0,

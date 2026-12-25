@@ -19,6 +19,7 @@ Windows 10/11); the runtime itself is not redistributed.
 | Tauri, `@tauri-apps/api` | Apache-2.0 OR MIT |
 | Plotly.js | MIT |
 | jsPDF, svg2pdf.js | MIT |
+| Outfit, JetBrains Mono fonts (`@fontsource`) | OFL-1.1 |
 | calamine | MIT |
 | Apache Parquet / Arrow (Rust) | Apache-2.0 |
 | hdf5-reader, netcdf-reader | MIT OR Apache-2.0 |

@@ -1,6 +1,8 @@
 // @ts-ignore
 import Plotly from 'plotly.js-dist-min';
-import { state } from '../core/state';
+import { state, t } from '../core/state';
+import { withPngDpi } from '../charts/png_dpi';
+import { svgToPng } from '../charts/png_export';
 import { standardizeFontsFor } from '../charts/export_fonts';
 
 /** CSS pixels per millimetre (96 px/in). Plotly SVG user units are CSS pixels. */
@@ -11,8 +13,6 @@ export interface ExportTarget {
   widthPx: number;
   heightPx: number;
   filename: string;
-  /** Raster formats only (maps): device pixel ratio. */
-  rasterScale?: number;
 }
 
 function plateWidthMm(): number {
@@ -26,7 +26,7 @@ function currentTarget(): ExportTarget {
     case 'multi':
       return { elementId: 'plotly-multi-chart', widthPx: state.mpWidthCm * 10 * PX_PER_MM, heightPx: state.mpHeightCm * 10 * PX_PER_MM, filename: `ChartMate_MultiPlot_${state.mpTopology}` };
     case 'maps':
-      return { elementId: 'plotly-map-chart', widthPx: state.mapWidthCm * 10 * PX_PER_MM, heightPx: state.mapHeightCm * 10 * PX_PER_MM, filename: `ChartMate_Map_${state.mapMode}_${state.mapClusterAgg}`, rasterScale: 2 };
+      return { elementId: 'plotly-map-chart', widthPx: state.mapWidthCm * 10 * PX_PER_MM, heightPx: state.mapHeightCm * 10 * PX_PER_MM, filename: `ChartMate_Map_${state.mapMode}_${state.mapClusterAgg}` };
     case 'physics':
       return { elementId: 'plotly-physics-chart', widthPx: state.widthCm * 10 * PX_PER_MM, heightPx: state.heightCm * 10 * PX_PER_MM, filename: `ChartMate_Physics_${state.physicsMode}` };
     case 'editorial': {
@@ -98,48 +98,35 @@ export async function exportSvg(target: ExportTarget): Promise<void> {
 }
 
 /** PNG export at the physical size of the figure and the chosen resolution (dpi). */
-export function exportPng(target: ExportTarget, dpi: number) {
-  Plotly.downloadImage(target.elementId, {
-    format: 'png',
-    width: Math.round(target.widthPx),
-    height: Math.round(target.heightPx),
-    scale: dpi / 96,
-    filename: `${target.filename}_${dpi}dpi`
-  } as any);
+export async function exportPng(target: ExportTarget, dpi: number): Promise<void> {
+  const w = Math.round(target.widthPx), h = Math.round(target.heightPx);
+  let png: Uint8Array;
+  if (target.elementId === 'plotly-map-chart') {
+    // Maps are drawn by WebGL: Plotly renders them again at the requested resolution.
+    const gd = document.getElementById(target.elementId);
+    const url: string = await Plotly.toImage(gd as any, { format: 'png', width: w, height: h, scale: dpi / 96 });
+    png = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  } else {
+    const svg = await figureSvgText(target);
+    if (svg === null) return;
+    png = await svgToPng(svg, w, h, dpi / 96);
+  }
+  saveBlob(new Blob([withPngDpi(png, dpi) as BlobPart], { type: 'image/png' }), `${target.filename}_${dpi}dpi.png`);
+}
+
+/** Runs an export and reports a failure to the user. */
+export function runExport(format: string, job: Promise<void>): void {
+  job.catch(err => alert(t('err_export').replace('{format}', format).replace('{error}', String(err))));
 }
 
 export function attachExportEvents() {
-  // Universal Export Button: SVG with standard fonts (PNG for maps, whose basemap tiles are raster)
-  document.getElementById('btn-export')?.addEventListener('click', async () => {
-    const tg = currentTarget();
-    if (state.currentTab === 'maps') {
-      Plotly.downloadImage(tg.elementId, {
-        format: 'png',
-        width: Math.round(tg.widthPx),
-        height: Math.round(tg.heightPx),
-        ...(tg.rasterScale ? { scale: tg.rasterScale } : {}),
-        filename: tg.filename
-      } as any);
-      return;
-    }
-    try {
-      await exportSvg(tg);
-    } catch (err) {
-      alert(`SVG export failed: ${err}`);
-    }
+  // SVG with standard fonts (PNG for maps, whose tiles are raster images).
+  document.getElementById('btn-export')?.addEventListener('click', () => {
+    if (state.currentTab === 'maps') runExport('PNG', exportPng(currentTarget(), state.exportDpi));
+    else runExport('SVG', exportSvg(currentTarget()));
   });
-
-  document.getElementById('btn-export-pdf')?.addEventListener('click', async () => {
-    try {
-      await exportPdf(currentTarget());
-    } catch (err) {
-      alert(`PDF export failed: ${err}`);
-    }
-  });
-
-  document.getElementById('btn-export-png')?.addEventListener('click', () => {
-    exportPng(currentTarget(), state.exportDpi);
-  });
+  document.getElementById('btn-export-pdf')?.addEventListener('click', () => runExport('PDF', exportPdf(currentTarget())));
+  document.getElementById('btn-export-png')?.addEventListener('click', () => runExport('PNG', exportPng(currentTarget(), state.exportDpi)));
   document.getElementById('sel-export-dpi')?.addEventListener('change', (e) => {
     state.exportDpi = parseInt((e.target as HTMLSelectElement).value, 10) === 600 ? 600 : 300;
   });

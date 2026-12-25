@@ -89,7 +89,7 @@ fn parse_hdus(buf: &[u8]) -> Result<Vec<Hdu>, String> {
         hdus.push(hdu);
     }
     if hdus.is_empty() {
-        return Err("File FITS non valido (nessuna intestazione)".into());
+        return Err("Invalid FITS file (no header)".into());
     }
     Ok(hdus)
 }
@@ -167,11 +167,11 @@ fn read_bintable(buf: &[u8], h: &Hdu) -> Result<Table, String> {
                     table.push(nm, Col::Num(v));
                 }
             }
-            _ => table.notes.push(format!("FITS: colonna {} ({}) non supportata", name, form)),
+            _ => table.notes.push(format!("FITS: column {} ({}) not supported", name, form)),
         }
         off += width;
     }
-    table.kind = format!("FITS BINTABLE ({} colonne, {} righe)", table.cols.len(), nrows);
+    table.kind = format!("FITS BINTABLE ({} columns, {} rows)", table.cols.len(), nrows);
     Ok(table)
 }
 
@@ -199,7 +199,7 @@ fn read_ascii_table(buf: &[u8], h: &Hdu) -> Result<Table, String> {
             );
         }
     }
-    table.kind = format!("FITS ASCII TABLE ({} colonne, {} righe)", table.cols.len(), nrows);
+    table.kind = format!("FITS ASCII TABLE ({} columns, {} rows)", table.cols.len(), nrows);
     Ok(table)
 }
 
@@ -210,7 +210,7 @@ fn read_image(buf: &[u8], h: &Hdu) -> Result<Table, String> {
     let n2 = if naxis >= 2 { h.int("NAXIS2").unwrap_or(1).max(0) as usize } else { 1 };
     if naxis > 2 || (naxis == 2 && n1 > super::array_formats::MAX_WIDE_COLUMNS) {
         return Err(format!(
-            "FITS: immagine {}D {}×{} non tabellare (ChartMate legge tabelle FITS e immagini 1-D o 2-D con al massimo {} colonne)",
+            "FITS: {}D image {}×{} is not tabular (ChartMate reads FITS tables and 1-D or 2-D images with at most {} columns)",
             naxis, n1, n2, super::array_formats::MAX_WIDE_COLUMNS
         ));
     }
@@ -221,7 +221,7 @@ fn read_image(buf: &[u8], h: &Hdu) -> Result<Table, String> {
         64 => ('K', 8),
         -32 => ('E', 4),
         -64 => ('D', 8),
-        _ => return Err("FITS: BITPIX non valido".into()),
+        _ => return Err("FITS: invalid BITPIX".into()),
     };
     let scale = h.float("BSCALE").unwrap_or(1.0);
     let zero = h.float("BZERO").unwrap_or(0.0);
@@ -249,13 +249,13 @@ fn read_image(buf: &[u8], h: &Hdu) -> Result<Table, String> {
 }
 
 pub fn read_fits(path: &str) -> Result<Table, String> {
-    let buf = std::fs::read(path).map_err(|e| format!("Impossibile aprire file FITS: {}", e))?;
+    let buf = std::fs::read(path).map_err(|e| format!("Cannot open FITS file: {}", e))?;
     parse_fits(&buf)
 }
 
 pub fn parse_fits(buf: &[u8]) -> Result<Table, String> {
     if !buf.starts_with(b"SIMPLE  =") {
-        return Err("File FITS non valido (manca SIMPLE)".into());
+        return Err("Invalid FITS file (SIMPLE missing)".into());
     }
     let hdus = parse_hdus(buf)?;
     for h in &hdus[1..] {

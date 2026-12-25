@@ -164,8 +164,7 @@ test('building-physics figures can be placed in figure-plate slots', async () =>
   }
   assert.ok(traces.some(t => t.type === 'heatmap' && t.xaxis === 'x'), 'carpet heatmap in slot (a)');
   assert.ok(layout.xaxis4 && layout.yaxis4, 'axes for slot (d)');
-  const heat = traces.find(t => t.type === 'heatmap');
-  assert.ok(heat.colorbar.len <= 0.5, 'colour bar fitted to its cell');
+  assert.ok(layout.coloraxis.colorbar.len <= 0.5, 'colour bar fitted to its cell');
 });
 
 test('large inputs do not overflow the call stack (2·10^5 rows)', () => {

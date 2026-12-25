@@ -16,6 +16,8 @@ export interface DatasetPreview {
   suggested_ts_format?: string;
   /** True when the reader stopped at row_limit before the end of the file. */
   truncated?: boolean;
+  /** Only part of the rows is in the interface (memory); re-sampling still uses all of them. */
+  memory_limited?: boolean;
   row_limit?: number;
   /** Reader notes (skipped variables, unsupported features, truncation). */
   notes?: string[];

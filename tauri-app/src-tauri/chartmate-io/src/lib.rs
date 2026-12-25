@@ -177,9 +177,9 @@ pub fn load_columnar(file_path: &str, options: Option<ParseOptions>) -> Result<C
         formats::Format::Parquet => columnar::read_parquet_columns(file_path, limit)?,
         formats::Format::Spreadsheet => columnar::read_spreadsheet_columns(file_path, limit)?,
         formats::Format::Text => {
-            let mut file = File::open(file_path).map_err(|e| format!("Impossibile aprire file: {}", e))?;
+            let mut file = File::open(file_path).map_err(|e| format!("Cannot open file: {}", e))?;
             let mut buffer = Vec::new();
-            file.read_to_end(&mut buffer).map_err(|e| format!("Errore lettura file: {}", e))?;
+            file.read_to_end(&mut buffer).map_err(|e| format!("Error reading file: {}", e))?;
             let (delimiter, sep_name) = detect_delimiter(&buffer, opts.separator.as_deref());
             let decimal_comma = opts.decimal.as_deref() == Some(",");
             let (mut t, total) = columnar::read_csv_columns(&buffer, delimiter, decimal_comma, limit)?;
@@ -195,7 +195,7 @@ pub fn load_columnar(file_path: &str, options: Option<ParseOptions>) -> Result<C
     let mut ds = ColumnarDataset::from_table(table, total, limit);
     if ds.truncated {
         ds.notes.push(format!(
-            "Il file ha {} righe: caricate solo le prime {} (limite righe). Usare il ricampionamento o aumentare il limite.",
+            "The file has {} rows: only the first {} were loaded (row limit). Raise the limit to read them all.",
             ds.total_rows,
             ds.nrows()
         ));
@@ -397,7 +397,7 @@ pub fn resample_file(
             table.push(name, col);
         }
     }
-    let ts_idx = table.names.iter().position(|c| c == &timestamp_col).ok_or("Colonna timestamp non trovata")?;
+    let ts_idx = table.names.iter().position(|c| c == &timestamp_col).ok_or("Timestamp column not found")?;
     Ok(resampled_dataset(&table, ts_idx, &timestamp_col, &interval, &agg_method).to_preview())
 }
 
@@ -448,12 +448,12 @@ pub struct FileFingerprint {
 
 pub fn file_fingerprint(path: &str) -> Result<FileFingerprint, String> {
     use sha2::{Digest, Sha256};
-    let mut f = File::open(path).map_err(|e| format!("Impossibile aprire {}: {}", path, e))?;
+    let mut f = File::open(path).map_err(|e| format!("Cannot open {}: {}", path, e))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut size = 0u64;
     loop {
-        let n = f.read(&mut buf).map_err(|e| format!("Errore lettura {}: {}", path, e))?;
+        let n = f.read(&mut buf).map_err(|e| format!("Error reading {}: {}", path, e))?;
         if n == 0 {
             break;
         }

@@ -1,6 +1,8 @@
+// The browser confirm() is replaced by Tauri with one that returns a promise: this one is awaited.
+import { confirm } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import { state, t } from '../core/state';
-import type { CanvasConfig, ProjectConfig, ProjectsStore } from '../core/types';
+import type { CanvasConfig, MapConfig, MultiPlotConfig, ProjectConfig, ProjectsStore } from '../core/types';
 import { loadFile } from './loader';
 import { renderApp } from '../ui/render_app';
 
@@ -60,6 +62,44 @@ export async function saveMapConfig(mapName: string) {
   };
   await persistProjectsStore();
   renderApp();
+}
+
+export function applyMultiPlotConfig(cfg: MultiPlotConfig) {
+  state.activeMultiPlot = cfg.name;
+  state.mpTopology = cfg.topology;
+  state.mpCustomRows = cfg.custom_rows || 2;
+  state.mpCustomCols = cfg.custom_cols || 2;
+  state.mpShareX = cfg.share_x;
+  state.mpShareY = !!cfg.share_y;
+  state.mpAutoLettering = cfg.auto_lettering;
+  state.mpLetterPos = cfg.letter_pos || 'outside_top';
+  state.mpLegendMode = cfg.legend_mode || 'per_panel';
+  state.mpMacroX = cfg.macro_x_label || '';
+  state.mpMacroY = cfg.macro_y_label || '';
+  if (cfg.grid_frame) state.gridFrame = { ...cfg.grid_frame };
+  state.mpPreset = cfg.preset as any;
+  state.mpWidthCm = cfg.width_cm;
+  state.mpHeightCm = cfg.height_cm;
+  state.mpPanels = JSON.parse(JSON.stringify(cfg.panels));
+}
+
+export function applyMapConfig(cfg: MapConfig) {
+  state.activeMap = cfg.name;
+  state.mapMode = cfg.mode;
+  state.mapBasemap = cfg.basemap;
+  if (cfg.lat_col) state.geoLatCol = cfg.lat_col;
+  if (cfg.lon_col) state.geoLonCol = cfg.lon_col;
+  if (cfg.coord_format) state.geoCoordFormat = cfg.coord_format;
+  state.mapColorCol = cfg.color_col;
+  state.mapSizeCol = cfg.size_col;
+  state.mapClusterEnabled = cfg.cluster_enabled;
+  state.mapClusterAgg = cfg.cluster_agg;
+  state.mapClusterGridDeg = cfg.cluster_grid_deg;
+  state.mapColorscale = cfg.colorscale;
+  state.mapDecimals = cfg.decimals || '1';
+  state.mapPreset = cfg.preset as any;
+  state.mapWidthCm = cfg.width_cm;
+  state.mapHeightCm = cfg.height_cm;
 }
 
 export function serializeCanvasConfig(name: string): CanvasConfig {
@@ -137,7 +177,7 @@ export async function persistProjectsStore() {
     await invoke('save_projects_store', { data: state.projectsStore });
   } catch (err) {
     console.error('Failed to save projects store:', err);
-    alert(`Error saving projects store: ${err}`);
+    alert(`${t('err_save_projects')} ${err}`);
   }
 }
 
@@ -188,10 +228,18 @@ function restoreAnalysisSettings(p: ProjectConfig) {
   }
 }
 
+/** Shows the first saved MultiPlot and map of the project, which are the ones their menus display. */
+function restoreSavedFigures(p: ProjectConfig) {
+  const mp = Object.values(p.multiplots ?? {})[0];
+  const map = Object.values(p.maps ?? {})[0];
+  if (mp) applyMultiPlotConfig(mp);
+  if (map) applyMapConfig(map);
+}
+
 export async function saveCurrentProject(projectName?: string) {
   let name = (projectName || state.activeProject || '').trim();
   if (!name) {
-    const prompted = prompt('Enter a project name:', 'New_IEQ_Project');
+    const prompted = prompt(t('prompt_project'), 'New_IEQ_Project');
     if (!prompted || !prompted.trim()) return;
     name = prompted.trim();
   }
@@ -304,7 +352,14 @@ export async function loadProject(projectName: string) {
   }
 
   if (p.file_path && !p.file_path.startsWith('mysql://')) {
-    await loadFile(p.file_path, false);
+    // Loading proposes defaults for every tab; what the project saved is then put back.
+    await loadFile(p.file_path, true);
+    state.hasTimestamp = !!p.has_timestamp;
+    if (p.timestamp_col) state.timestampCol = p.timestamp_col;
+    if (p.timestamp_format) state.timestampFormat = p.timestamp_format;
+    if (p.geo_config?.lat_col) state.geoLatCol = p.geo_config.lat_col;
+    if (p.geo_config?.lon_col) state.geoLonCol = p.geo_config.lon_col;
+    if (p.canvases?.[targetCanvasName]) applyCanvasConfig(p.canvases[targetCanvasName]);
     // Reproducibility check: warn if the data file changed since the project was saved.
     if (p.data_fingerprint) {
       try {
@@ -315,6 +370,7 @@ export async function loadProject(projectName: string) {
         }
       } catch { /* file missing: loadFile already reported it */ }
     }
+    restoreSavedFigures(p);
     restoreAnalysisSettings(p);
     renderApp();
   } else {
@@ -325,7 +381,7 @@ export async function loadProject(projectName: string) {
 }
 
 export async function deleteProject(projectName: string) {
-  if (!confirm(`Are you sure you want to delete project "${projectName}"?`)) {
+  if (!await confirm(t('confirm_delete').replace('{name}', projectName))) {
     return;
   }
   delete state.projectsStore[projectName];
@@ -338,7 +394,7 @@ export async function deleteProject(projectName: string) {
 
 export async function saveCanvas(canvasName: string) {
   if (!state.activeProject) {
-    const projName = prompt('Create a Project first. Project Name:', 'Project_1');
+    const projName = prompt(t('prompt_project_first'), 'Project_1');
     if (!projName || !projName.trim()) return;
     state.activeProject = projName.trim();
     state.projectsStore[state.activeProject] = {
@@ -384,10 +440,10 @@ export async function deleteCanvas(canvasName: string) {
   const proj = state.projectsStore[state.activeProject];
   const keys = Object.keys(proj.canvases);
   if (keys.length <= 1) {
-    alert('Cannot delete the only chart in the project.');
+    alert(t('alert_only_chart'));
     return;
   }
-  if (!confirm(`Delete canvas "${canvasName}"?`)) return;
+  if (!await confirm(t('confirm_delete').replace('{name}', canvasName))) return;
 
   delete proj.canvases[canvasName];
   const remaining = Object.keys(proj.canvases);
