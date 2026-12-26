@@ -61,7 +61,7 @@ fn is_date_format(t: u8) -> Option<bool> {
 }
 
 pub fn read_sav(path: &str) -> Result<Table, String> {
-    let buf = std::fs::read(path).map_err(|e| format!("Impossibile aprire file SPSS: {}", e))?;
+    let buf = std::fs::read(path).map_err(|e| format!("Cannot open SPSS file: {}", e))?;
     parse_sav(&buf)
 }
 
@@ -71,8 +71,8 @@ pub fn parse_sav(buf: &[u8]) -> Result<Table, String> {
     }
     match &buf[0..4] {
         b"$FL2" => {}
-        b"$FL3" => return Err("SPSS .zsav (compressione zlib) non ancora supportato: risalvare come .sav".into()),
-        _ => return Err("File SPSS non valido (manca la firma $FL2)".into()),
+        b"$FL3" => return Err("SPSS .zsav (zlib compression) is not supported yet: save the file as .sav".into()),
+        _ => return Err("Invalid SPSS file ($FL2 signature missing)".into()),
     }
     let layout_le = i32::from_le_bytes(buf[64..68].try_into().unwrap());
     let be = !(layout_le == 2 || layout_le == 3);
@@ -222,7 +222,7 @@ pub fn parse_sav(buf: &[u8]) -> Result<Table, String> {
                 }
             }
         }
-        2 => return Err("SPSS: compressione zlib (.zsav) non supportata".into()),
+        2 => return Err("SPSS: zlib compression (.zsav) not supported".into()),
         other => return Err(format!("SPSS: compressione sconosciuta {}", other)),
     }
     let ncases = slots.len() / case_slots;

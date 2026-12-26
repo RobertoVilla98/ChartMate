@@ -1,22 +1,27 @@
 import { cellText, rowCount } from '../data/table';
 import { state, t } from '../core/state';
 
+/** Text for HTML: names from the data files may contain <, & or quotes. */
+export function esc(text: unknown): string {
+  return String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
 export function renderColumnOptions(selected: string): string {
   if (!state.dataset) return '';
   return state.dataset.columns
-    .map(c => `<option value="${c}" ${c === selected ? 'selected' : ''}>${c}</option>`)
+    .map(c => `<option value="${esc(c)}" ${c === selected ? 'selected' : ''}>${esc(c)}</option>`)
     .join('');
 }
 
 export function renderAddColumnOptions(): string {
   if (!state.dataset || state.dataset.columns.length === 0) {
-    return `<option value="">-- Load Dataset --</option>`;
+    return `<option value="">${t('load_first')}</option>`;
   }
   const available = state.dataset.columns.filter(c => c !== state.selectedX && !state.traces.some(tr => tr.column === c));
   const defaultCol = available.length > 0 ? available[0] : (state.dataset.columns[1] || state.dataset.columns[0]);
 
   return state.dataset.columns
-    .map(c => `<option value="${c}" ${c === defaultCol ? 'selected' : ''}>${c}</option>`)
+    .map(c => `<option value="${esc(c)}" ${c === defaultCol ? 'selected' : ''}>${esc(c)}</option>`)
     .join('');
 }
 
@@ -26,9 +31,9 @@ export function renderCanvasSelectOptions(): string {
   const keys = Object.keys(canvases);
   if (keys.length === 0) {
     const current = state.activeCanvas || 'Canvas_1';
-    return `<option value="${current}" selected>📊 ${current}</option>`;
+    return `<option value="${esc(current)}" selected>📊 ${esc(current)}</option>`;
   }
-  return keys.map(k => `<option value="${k}" ${k === state.activeCanvas ? 'selected' : ''}>📊 ${k}</option>`).join('');
+  return keys.map(k => `<option value="${esc(k)}" ${k === state.activeCanvas ? 'selected' : ''}>📊 ${esc(k)}</option>`).join('');
 }
 
 export function renderMultiPlotSelectOptions(): string {
@@ -37,9 +42,9 @@ export function renderMultiPlotSelectOptions(): string {
   const keys = Object.keys(mps);
   if (keys.length === 0) {
     const current = state.activeMultiPlot || 'MultiPlot_1';
-    return `<option value="${current}" selected>▦ ${current}</option>`;
+    return `<option value="${esc(current)}" selected>▦ ${esc(current)}</option>`;
   }
-  return keys.map(k => `<option value="${k}" ${k === state.activeMultiPlot ? 'selected' : ''}>▦ ${k}</option>`).join('');
+  return keys.map(k => `<option value="${esc(k)}" ${k === state.activeMultiPlot ? 'selected' : ''}>▦ ${esc(k)}</option>`).join('');
 }
 
 export function renderMapSelectOptions(): string {
@@ -48,9 +53,9 @@ export function renderMapSelectOptions(): string {
   const keys = Object.keys(maps);
   if (keys.length === 0) {
     const current = state.activeMap || 'Map_1';
-    return `<option value="${current}" selected>🗺️ ${current}</option>`;
+    return `<option value="${esc(current)}" selected>🗺️ ${esc(current)}</option>`;
   }
-  return keys.map(k => `<option value="${k}" ${k === state.activeMap ? 'selected' : ''}>🗺️ ${k}</option>`).join('');
+  return keys.map(k => `<option value="${esc(k)}" ${k === state.activeMap ? 'selected' : ''}>🗺️ ${esc(k)}</option>`).join('');
 }
 
 export function renderTraceCards(): string {
@@ -63,7 +68,7 @@ export function renderTraceCards(): string {
   return state.traces.map((trace, idx) => `
     <div class="trace-card" data-idx="${idx}">
       <div class="trace-header">
-        <div style="display: flex; align-items: center; gap: 6px; flex: 1; margin-right: 8px;">
+        <div style="display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; margin-right: 8px;">
           <span style="font-size: 0.74rem; font-weight: 700; color: var(--text-muted);">Y:</span>
           <select class="trace-select sel-trace-column" data-idx="${idx}" style="font-weight: 600; flex: 1; font-size: 0.82rem; padding: 3px 6px;">
             ${renderColumnOptions(trace.column)}
@@ -112,11 +117,11 @@ export function renderPreviewTable(): string {
     `;
   }
 
-  const thead = `<tr>${state.dataset.columns.map(c => `<th>${c}</th>`).join('')}</tr>`;
+  const thead = `<tr>${state.dataset.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr>`;
   const ds = state.dataset;
   const nShow = Math.min(50, rowCount(ds));
   const tbody = Array.from({ length: nShow }, (_, i) =>
-    `<tr>${ds.columns.map((_, j) => `<td>${cellText(ds, i, j)}</td>`).join('')}</tr>`
+    `<tr>${ds.columns.map((_, j) => `<td>${esc(cellText(ds, i, j))}</td>`).join('')}</tr>`
   ).join('');
 
   return `<table class="cm-table"><thead>${thead}</thead><tbody>${tbody}</tbody></table>`;

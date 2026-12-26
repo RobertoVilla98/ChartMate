@@ -207,7 +207,7 @@ pub fn read_table(path: &str, format: Format) -> Result<Table, String> {
         Format::Xpt => sas::read_xpt(path),
         Format::Spss => spss::read_sav(path),
         Format::Fits => fits::read_fits(path),
-        _ => Err("Formato non gestito da read_table".to_string()),
+        _ => Err("Format not handled by read_table".to_string()),
     }
 }
 

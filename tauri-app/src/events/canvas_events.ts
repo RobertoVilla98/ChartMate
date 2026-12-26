@@ -1,9 +1,20 @@
 import { updateMapChart } from '../charts/map';
 import { updateMultiPlotChart } from '../charts/multiplot';
 import { updateChart } from '../charts/single_canvas';
+import { followSeries } from '../core/axis_titles';
 import { DEFAULT_PALETTE, PRESETS, state } from '../core/state';
 import { calculateTimeframeDates } from '../data/loader';
 import { renderApp } from '../ui/render_app';
+
+/** Automatic axis titles follow the series after a change of column or axis. */
+function syncAxisTitles() {
+  const cols = state.dataset?.columns ?? [];
+  const on = (ax: string) => state.traces.filter(tr => tr.axis === ax).map(tr => tr.column);
+  state.y1Title = followSeries(state.y1Title, on('y1'), cols);
+  state.y2Title = followSeries(state.y2Title, on('y2'), cols);
+  state.y3Title = followSeries(state.y3Title, on('y3'), cols);
+  state.y4Title = followSeries(state.y4Title, on('y4'), cols);
+}
 
 function refreshActiveChart() {
   if (state.currentTab === 'multi') updateMultiPlotChart();
@@ -66,10 +77,7 @@ export function attachCanvasEvents() {
       lineDash: 'solid'
     });
 
-    if (nextAxis === 'y1' && !state.y1Title) state.y1Title = chosenCol;
-    if (nextAxis === 'y2' && !state.y2Title) state.y2Title = chosenCol;
-    if (nextAxis === 'y3' && !state.y3Title) state.y3Title = chosenCol;
-    if (nextAxis === 'y4' && !state.y4Title) state.y4Title = chosenCol;
+    syncAxisTitles();
 
     renderApp();
   });
@@ -77,9 +85,10 @@ export function attachCanvasEvents() {
   // Trace Styler Controls
   document.querySelectorAll('.sel-trace-column').forEach(sel => {
     sel.addEventListener('change', (e) => {
-      const idx = parseInt((e.target as HTMLElement).getAttribute('data-idx') || '0', 10);
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-idx') || '0', 10);
       if (state.traces[idx]) {
         state.traces[idx].column = (e.target as HTMLSelectElement).value;
+        syncAxisTitles();
         renderApp();
       }
     });
@@ -87,23 +96,25 @@ export function attachCanvasEvents() {
 
   document.querySelectorAll('.btn-del-trace').forEach(btn => {
     btn.addEventListener('click', (e) => {
-      const idx = parseInt((e.target as HTMLElement).getAttribute('data-idx') || '0', 10);
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-idx') || '0', 10);
       state.traces.splice(idx, 1);
+      syncAxisTitles();
       renderApp();
     });
   });
 
   document.querySelectorAll('.sel-trace-axis').forEach(sel => {
     sel.addEventListener('change', (e) => {
-      const idx = parseInt((e.target as HTMLElement).getAttribute('data-idx') || '0', 10);
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-idx') || '0', 10);
       state.traces[idx].axis = (e.target as HTMLSelectElement).value as any;
+      syncAxisTitles();
       renderApp();
     });
   });
 
   document.querySelectorAll('.sel-trace-type').forEach(sel => {
     sel.addEventListener('change', (e) => {
-      const idx = parseInt((e.target as HTMLElement).getAttribute('data-idx') || '0', 10);
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-idx') || '0', 10);
       state.traces[idx].chartType = (e.target as HTMLSelectElement).value as any;
       updateChart();
     });
@@ -111,7 +122,7 @@ export function attachCanvasEvents() {
 
   document.querySelectorAll('.sel-trace-dash').forEach(sel => {
     sel.addEventListener('change', (e) => {
-      const idx = parseInt((e.target as HTMLElement).getAttribute('data-idx') || '0', 10);
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-idx') || '0', 10);
       state.traces[idx].lineDash = (e.target as HTMLSelectElement).value as any;
       updateChart();
     });
@@ -119,7 +130,7 @@ export function attachCanvasEvents() {
 
   document.querySelectorAll('.inp-trace-color').forEach(inp => {
     inp.addEventListener('input', (e) => {
-      const idx = parseInt((e.target as HTMLElement).getAttribute('data-idx') || '0', 10);
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-idx') || '0', 10);
       state.traces[idx].color = (e.target as HTMLInputElement).value;
       updateChart();
     });

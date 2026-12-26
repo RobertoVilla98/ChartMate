@@ -1,7 +1,7 @@
 import type { Rows } from '../source';
-import { computeVariableStats, generatePublicationTableCode, fmtDec } from '../scientific_modules';
+import { computeVariableStats, generatePublicationTableCode, fmtDec, fmtHours } from '../scientific_modules';
 import { state, t } from '../core/state';
-import { renderColumnOptions } from './render_helpers';
+import { esc, renderColumnOptions } from './render_helpers';
 
 export function renderPhysicsSidebarContent(): string {
   if (state.physicsMode === 'carpet') {
@@ -224,23 +224,23 @@ export function renderPhysicsKpiBar(): string {
   if (state.physicsMode === 'carpet') {
     const c = state.carpetState;
     return `
-      <span class="physics-kpi-chip">📊 Variable: <strong>${c.variableCol || '—'}</strong></span>
-      <span class="physics-kpi-chip">🧮 Bin Method: <strong>${c.aggMethod.toUpperCase()}</strong></span>
-      <span class="physics-kpi-chip">📅 Schedule Filter: <strong>${c.dayFilter.toUpperCase()}</strong></span>
-      <span class="physics-kpi-chip">🎨 Palette: <strong>${c.colorscale}</strong></span>
+      <span class="physics-kpi-chip">${t('kpi_variable')} <strong>${esc(c.variableCol) || '—'}</strong></span>
+      <span class="physics-kpi-chip">${t('kpi_bin')} <strong>${t('carpet_agg_' + c.aggMethod)}</strong></span>
+      <span class="physics-kpi-chip">${t('kpi_filter')} <strong>${t('carpet_filter_' + c.dayFilter)}</strong></span>
+      <span class="physics-kpi-chip">${t('kpi_palette')} <strong>${c.colorscale}</strong></span>
     `;
   }
   if (state.physicsMode === 'comfort') {
     const k = state.comfortKpi;
     return `
-      <span class="physics-kpi-chip">${t('comfort_kpi_total')} <strong>${k.totalHours} h</strong></span>
-      <span class="physics-kpi-chip" style="border-color: var(--primary);">${t('comfort_kpi_cat1')} <strong style="color: var(--primary);">${k.cat1Hours} h (${k.cat1Pct.toFixed(1)}%)</strong></span>
-      <span class="physics-kpi-chip">${t('comfort_kpi_cat2')} <strong>${k.cat2Hours} h (${k.cat2Pct.toFixed(1)}%)</strong></span>
-      <span class="physics-kpi-chip" style="border-color: var(--rose);">${t('comfort_kpi_overheat')} <strong style="color: var(--rose);">${k.overheatHours} h (${k.overheatPct.toFixed(1)}%)</strong></span>
-      <span class="physics-kpi-chip">${t('comfort_kpi_undercool')} <strong>${k.undercoolHours} h (${k.undercoolPct.toFixed(1)}%)</strong></span>
-      ${state.comfortState.normMode !== 'psychro' && k.outOfRangeHours > 0 ? `<span class="physics-kpi-chip">${t('comfort_kpi_out_of_range')} <strong>${k.outOfRangeHours} h</strong></span>` : ''}
-      ${state.comfortState.normMode !== 'psychro' && (k.warmupHours ?? 0) > 0 ? `<span class="physics-kpi-chip" title="${t('comfort_kpi_warmup_tip')}">${t('comfort_kpi_warmup')} <strong>${k.warmupHours} h</strong></span>` : ''}
-      ${state.comfortState.normMode === 'psychro' && (k.humidityLimitHours ?? 0) > 0 ? `<span class="physics-kpi-chip">${t('comfort_kpi_humidity_limit')} <strong>${k.humidityLimitHours} h</strong></span>` : ''}
+      <span class="physics-kpi-chip">${t('comfort_kpi_total')} <strong>${fmtHours(k.totalHours ?? 0)} h</strong></span>
+      <span class="physics-kpi-chip" style="border-color: var(--primary);">${t('comfort_kpi_cat1')} <strong style="color: var(--primary);">${fmtHours(k.cat1Hours ?? 0)} h (${k.cat1Pct.toFixed(1)}%)</strong></span>
+      <span class="physics-kpi-chip">${t('comfort_kpi_cat2')} <strong>${fmtHours(k.cat2Hours ?? 0)} h (${k.cat2Pct.toFixed(1)}%)</strong></span>
+      <span class="physics-kpi-chip" style="border-color: var(--rose);">${t('comfort_kpi_overheat')} <strong style="color: var(--rose);">${fmtHours(k.overheatHours ?? 0)} h (${k.overheatPct.toFixed(1)}%)</strong></span>
+      <span class="physics-kpi-chip">${t('comfort_kpi_undercool')} <strong>${fmtHours(k.undercoolHours ?? 0)} h (${k.undercoolPct.toFixed(1)}%)</strong></span>
+      ${state.comfortState.normMode !== 'psychro' && k.outOfRangeHours > 0 ? `<span class="physics-kpi-chip">${t('comfort_kpi_out_of_range')} <strong>${fmtHours(k.outOfRangeHours ?? 0)} h</strong></span>` : ''}
+      ${state.comfortState.normMode !== 'psychro' && (k.warmupHours ?? 0) > 0 ? `<span class="physics-kpi-chip" title="${t('comfort_kpi_warmup_tip')}">${t('comfort_kpi_warmup')} <strong>${fmtHours(k.warmupHours ?? 0)} h</strong></span>` : ''}
+      ${state.comfortState.normMode === 'psychro' && (k.humidityLimitHours ?? 0) > 0 ? `<span class="physics-kpi-chip">${t('comfort_kpi_humidity_limit')} <strong>${fmtHours(k.humidityLimitHours ?? 0)} h</strong></span>` : ''}
       ${state.comfortState.normMode !== 'psychro' && k.trmSource === 'no_timestamps' ? `<span class="physics-kpi-chip" style="border-color: var(--rose);"><strong style="color: var(--rose);">${t('comfort_kpi_no_timestamps')}</strong></span>` : ''}
     `;
   }
@@ -298,12 +298,12 @@ export function renderEditorialView(): string {
         </div>
         <div class="form-group">
           <label class="form-label">${t('ed_caption_label')}</label>
-          <input type="text" class="form-input" id="ed-caption" value="${ed.caption}" />
+          <input type="text" class="form-input" id="ed-caption" value="${esc(ed.caption)}" />
         </div>
         <div class="form-row">
           <div class="form-group" style="flex: 1.4;">
             <label class="form-label">${t('ed_label_id')}</label>
-            <input type="text" class="form-input" id="ed-label-id" value="${ed.latexLabel}" />
+            <input type="text" class="form-input" id="ed-label-id" value="${esc(ed.latexLabel)}" />
           </div>
           <div class="form-group" style="flex: 1;">
             <label class="form-label">${t('axis_decimals_label')}</label>
@@ -316,15 +316,15 @@ export function renderEditorialView(): string {
           </div>
         </div>
         <div style="font-size: 0.74rem; font-weight: 700; margin-bottom: 6px; color: #000000;">
-          Variables, Units & Thresholds:
+          ${t('ed_vars_label')}
         </div>
         <div>
           ${ed.variables.map((v, idx) => `
             <div class="editorial-var-row">
               <input type="checkbox" class="ed-var-chk" data-vidx="${idx}" ${v.selected ? 'checked' : ''} />
-              <span style="font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${v.column}">${v.column}</span>
-              <input type="text" class="form-input ed-var-unit" data-vidx="${idx}" value="${v.unit}" placeholder="Unit" style="padding: 3px 6px; font-size: 0.74rem;" />
-              <input type="number" step="any" class="form-input ed-var-thresh" data-vidx="${idx}" value="${v.threshold ?? ''}" placeholder="Thresh" style="padding: 3px 6px; font-size: 0.74rem;" />
+              <span style="font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${esc(v.column)}">${esc(v.column)}</span>
+              <input type="text" class="form-input ed-var-unit" data-vidx="${idx}" value="${esc(v.unit)}" placeholder="${t('ed_unit_ph')}" style="padding: 3px 6px; font-size: 0.74rem;" />
+              <input type="number" step="any" class="form-input ed-var-thresh" data-vidx="${idx}" value="${v.threshold ?? ''}" placeholder="${t('ed_thr_ph')}" style="padding: 3px 6px; font-size: 0.74rem;" />
             </div>
           `).join('')}
         </div>
@@ -347,10 +347,10 @@ export function renderEditorialView(): string {
           <div class="form-group" style="flex: 1;">
             <label class="form-label">${t('ed_plate_grid_label')}</label>
             <select class="form-select" id="ed-plate-grid">
-              <option value="2x2" ${ed.plateGrid === '2x2' ? 'selected' : ''}>2×2 Matrix (4 Panels)</option>
-              <option value="2x1" ${ed.plateGrid === '2x1' ? 'selected' : ''}>2×1 Vertical (2 Panels)</option>
-              <option value="1x2" ${ed.plateGrid === '1x2' ? 'selected' : ''}>1×2 Side-by-Side (2 Panels)</option>
-              <option value="3x1" ${ed.plateGrid === '3x1' ? 'selected' : ''}>3×1 Stack (3 Panels)</option>
+              <option value="2x2" ${ed.plateGrid === '2x2' ? 'selected' : ''}>${t('ed_grid_22')}</option>
+              <option value="2x1" ${ed.plateGrid === '2x1' ? 'selected' : ''}>${t('ed_grid_21')}</option>
+              <option value="1x2" ${ed.plateGrid === '1x2' ? 'selected' : ''}>${t('ed_grid_12')}</option>
+              <option value="3x1" ${ed.plateGrid === '3x1' ? 'selected' : ''}>${t('ed_grid_31')}</option>
             </select>
           </div>
           <div class="form-group" style="flex: 1;">
@@ -363,7 +363,7 @@ export function renderEditorialView(): string {
         </div>
         ${[0, 1, 2, 3].map(sIdx => `
           <div class="form-group" style="margin-bottom: 6px;">
-            <label class="form-label">Slot (${String.fromCharCode(97 + sIdx)}) Series</label>
+            <label class="form-label">${t('ed_slot_label').replace('{l}', String.fromCharCode(97 + sIdx))}</label>
             <select class="form-select ed-plate-slot" data-sidx="${sIdx}">
               <optgroup label="${t('ed_slot_group_columns')}">
                 ${renderColumnOptions(ed.plateSlots[sIdx] || '')}
@@ -399,24 +399,24 @@ export function renderEditorialView(): string {
           <table class="cm-table">
             <thead>
               <tr>
-                <th>Variable</th>
-                <th>Unit</th>
+                <th>${t('th_variable')}</th>
+                <th>${t('th_unit')}</th>
                 <th>N</th>
-                <th>Mean</th>
-                <th>Std</th>
+                <th>${t('th_mean')}</th>
+                <th>${t('th_std')}</th>
                 <th>Min</th>
                 <th>P5</th>
-                <th>Median (P50)</th>
+                <th>${t('th_median')}</th>
                 <th>P95</th>
                 <th>Max</th>
-                <th>Exceedance</th>
+                <th>${t('th_exceed')}</th>
               </tr>
             </thead>
             <tbody>
               ${statRows.map(r => `
                 <tr>
-                  <td><strong>${r.variable}</strong></td>
-                  <td>${r.unit}</td>
+                  <td><strong>${esc(r.variable)}</strong></td>
+                  <td>${esc(r.unit)}</td>
                   <td>${r.n}</td>
                   <td>${fmtDec(r.mean, ed.decimals)}</td>
                   <td>${fmtDec(r.std, ed.decimals)}</td>
@@ -432,7 +432,7 @@ export function renderEditorialView(): string {
           </table>
         </div>
 
-        <textarea class="editorial-code-box" id="ed-code-output" readonly>${generatedCode}</textarea>
+        <textarea class="editorial-code-box" id="ed-code-output" readonly>${esc(generatedCode)}</textarea>
       </div>
 
       <!-- Card 2: Composite Figure Plate Compiler -->
@@ -451,7 +451,7 @@ export function renderEditorialView(): string {
             </button>
           </div>
         </div>
-        <div style="display: flex; justify-content: center; background: #f8fafc; padding: 14px; border: 1px solid var(--border); border-radius: 8px; overflow: auto;">
+        <div class="plate-viewport" style="background: #f8fafc; padding: 14px; border: 1px solid var(--border); border-radius: 8px;">
           <div id="plotly-plate-chart" class="plot-wrapper"></div>
         </div>
       </div>

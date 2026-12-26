@@ -1,4 +1,4 @@
-import { state } from '../core/state';
+import { state, t } from '../core/state';
 import { deleteCanvas, deleteProject, loadCanvas, loadProject, saveCanvas, saveCurrentProject } from '../data/persistence';
 import { renderApp } from '../ui/render_app';
 
@@ -43,7 +43,7 @@ export function attachProjectEvents() {
 
   document.getElementById('btn-new-canvas')?.addEventListener('click', async () => {
     const existingCount = Object.keys(state.projectsStore[state.activeProject]?.canvases || {}).length;
-    const newName = prompt('Enter new Canvas name:', `Canvas_${existingCount + 1}`);
+    const newName = prompt(t('prompt_canvas'), `Canvas_${existingCount + 1}`);
     if (newName && newName.trim()) {
       state.activeCanvas = newName.trim();
       await saveCanvas(newName.trim());

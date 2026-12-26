@@ -37,3 +37,8 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Private datasets and local review material (never published)
+*.parquet
+/CENED*.csv
+/_review/

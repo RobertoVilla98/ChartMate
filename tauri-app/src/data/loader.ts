@@ -1,4 +1,7 @@
-import { cellText, decodeDataset, rowCount } from './table';
+import { decodeDataset, getColumn, isNumericColumn, rowCount, timeOrder } from './table';
+import { dayKey, timeColumn } from '../source';
+import { clusterCell } from '../charts/map_utils';
+import { detectColumnRoles, isEnergy, isRoomTemperature, isTemperature, suggestUnit } from './column_roles';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { getPanelLetter } from '../core/panels';
@@ -8,7 +11,7 @@ import { renderApp } from '../ui/render_app';
 
 export function toISODate(str: string): string {
   if (!str) return '';
-  const part = str.trim().split(' ')[0].trim();
+  const part = str.trim().split(/[ T]/)[0].trim();
   const mISO = part.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
   if (mISO) {
     return `${mISO[1]}-${mISO[2].padStart(2, '0')}-${mISO[3].padStart(2, '0')}`;
@@ -25,12 +28,15 @@ export function calculateTimeframeDates(mode: string) {
   const tsIdx = state.dataset.columns.indexOf(state.timestampCol);
   if (tsIdx === -1 || rowCount(state.dataset) === 0) return;
 
-  const n = rowCount(state.dataset);
-  const firstVal = cellText(state.dataset, 0, tsIdx);
-  const lastVal = cellText(state.dataset, n - 1, tsIdx);
-
-  const firstDateStr = toISODate(firstVal);
-  const lastDateStr = toISODate(lastVal);
+  // Earliest and latest date, wherever they are in the file.
+  let lo = Infinity, hi = -Infinity;
+  for (const ms of timeColumn(state.dataset, tsIdx)) {
+    if (ms < lo) lo = ms;
+    if (ms > hi) hi = ms;
+  }
+  if (hi < lo) return;
+  const firstDateStr = dayKey(lo);
+  const lastDateStr = dayKey(hi);
 
   if (mode === 'all') {
     state.startDate = firstDateStr;
@@ -42,7 +48,7 @@ export function calculateTimeframeDates(mode: string) {
     state.startDate = firstDateStr;
     const d = new Date(firstDateStr);
     if (!isNaN(d.getTime())) {
-      d.setDate(d.getDate() + 7);
+      d.setUTCDate(d.getUTCDate() + 6); // the end day is included
       state.endDate = d.toISOString().split('T')[0];
     } else {
       state.endDate = firstDateStr;
@@ -51,7 +57,8 @@ export function calculateTimeframeDates(mode: string) {
     state.startDate = firstDateStr;
     const d = new Date(firstDateStr);
     if (!isNaN(d.getTime())) {
-      d.setMonth(d.getMonth() + 1);
+      d.setUTCMonth(d.getUTCMonth() + 1);
+      d.setUTCDate(d.getUTCDate() - 1); // the end day is included
       state.endDate = d.toISOString().split('T')[0];
     } else {
       state.endDate = firstDateStr;
@@ -118,50 +125,48 @@ export function applyDatasetMetadata(preview: DatasetPreview, resetCanvas: boole
       state.timestampFormat = preview.suggested_ts_format;
     }
 
-    const nonAxisCols = preview.columns.filter(
-      c => c !== state.selectedX && c !== state.geoLatCol && c !== state.geoLonCol
+    // Only numeric series are proposed: text, dates, identifiers and coordinates cannot be plotted.
+    const roles = detectColumnRoles(
+      preview.columns,
+      c => {
+        // A column without any value is read as numeric: there is nothing to plot in it.
+        const col = getColumn(preview, c);
+        return isNumericColumn(col) && col.some(Number.isFinite);
+      },
+      [state.selectedX, state.geoLatCol, state.geoLonCol]
     );
+    const isTemp = isTemperature(roles.indoorTemp);
+    const proposed = [...new Set([isTemp ? roles.indoorTemp : '', roles.rh, ...roles.series].filter(Boolean))];
 
+    // Records in no time order (one row per building, say) are points, not a line.
+    const chartType = timeOrder(preview, state.selectedX) ? 'scatter' : 'line';
     state.traces = [];
-    if (nonAxisCols.length > 0) {
-      state.traces.push({
-        column: nonAxisCols[0],
-        axis: 'y1',
-        chartType: 'line',
-        color: '#000000',
-        lineWidth: 2.0,
-        lineDash: 'solid'
-      });
-      state.y1Title = nonAxisCols[0];
-      state.mapColorCol = nonAxisCols[0];
+    state.y1Title = state.y2Title = state.y3Title = state.y4Title = '';
+    state.xTitle = '';
+    for (const ax of ['y1', 'y2', 'y3', 'y4'] as const) {
+      state.axisScales[ax] = { title: '', min: null, max: null, decimals: 'auto', majorStep: null, minorStep: null };
+    }
+    if (proposed.length > 0) {
+      state.traces.push({ column: proposed[0], axis: 'y1', chartType, color: '#000000', lineWidth: 2.0, lineDash: 'solid' });
+      state.y1Title = proposed[0];
+    }
+    if (proposed.length > 1) {
+      state.traces.push({ column: proposed[1], axis: 'y2', chartType, color: '#0284c7', lineWidth: 1.8, lineDash: rowCount(preview) > 2000 ? 'solid' : 'dash' });
+      state.y2Title = proposed[1];
     }
 
-    if (nonAxisCols.length > 1) {
-      state.traces.push({
-        column: nonAxisCols[1],
-        axis: 'y2',
-        chartType: 'line',
-        color: '#0284c7',
-        lineWidth: 1.8,
-        lineDash: 'dash'
-      });
-      state.y2Title = nonAxisCols[1];
-    }
+    // Colour of the map: an energy class when the data hold one, else the first numeric series.
+    const energyClass = preview.columns.find(c => /^(classe_?energetica|energy_?class|energy_?rating|epc_?(class|rating))$/i.test(c.trim()));
+    state.mapColorCol = energyClass ?? proposed[0] ?? '';
+    state.mapSizeCol = '';
+    const lats = state.geoLatCol ? getColumn(preview, state.geoLatCol) : null;
+    if (isNumericColumn(lats)) state.mapClusterGridDeg = clusterCell(lats);
 
-    // Initialize MultiPlot Panels with full multi-trace array
+    // MultiPlot panels: one series each.
     for (let i = 0; i < 25; i++) {
-      const col = nonAxisCols[i % Math.max(1, nonAxisCols.length)] || '';
+      const col = proposed[i % Math.max(1, proposed.length)] || '';
       state.mpPanels[i] = {
-        traces: [
-          {
-            column: col,
-            axis: 'y1',
-            chartType: i === 2 ? 'bar' : 'line',
-            color: DEFAULT_PALETTE[i % DEFAULT_PALETTE.length],
-            lineWidth: 1.9,
-            lineDash: 'solid'
-          }
-        ],
+        traces: [{ column: col, axis: 'y1', chartType, color: DEFAULT_PALETTE[i % DEFAULT_PALETTE.length], lineWidth: 1.9, lineDash: 'solid' }],
         yTitle: col || `Panel ${getPanelLetter(i)}`,
         y2Title: '',
         y1Min: null,
@@ -172,57 +177,37 @@ export function applyDatasetMetadata(preview: DatasetPreview, resetCanvas: boole
       };
     }
 
-    // Initialize Building Physics & Editorial Suite defaults from dataset columns
-    const cols = preview.columns;
-    const findCol = (regex: RegExp, fallbackIdx: number = 0) =>
-      cols.find(c => regex.test(c)) || nonAxisCols[fallbackIdx] || cols[0] || '';
+    // Building Physics & Editorial Suite defaults
+    const first = proposed[0] || '';
+    state.carpetState.variableCol = first;
+    state.carpetState.zMin = state.carpetState.zMax = null;
+    state.comfortState.indoorTempCol = roles.indoorTemp;
+    state.comfortState.outdoorTempCol = roles.outdoorTemp || proposed[1] || first;
+    state.comfortState.rhCol = roles.rh || proposed[1] || first;
 
-    state.carpetState.variableCol = findCol(/(indoor_temp|temp|t_op|t_in|co2|power)/i, 0);
-    state.comfortState.indoorTempCol = findCol(/(indoor_temp|t_in|t_op|temp)/i, 0);
-    state.comfortState.outdoorTempCol = findCol(/(outdoor_temp|t_out|t_ext|trm)/i, 1);
-    state.comfortState.rhCol = findCol(/(^rh|humidity|umid)/i, 2);
+    state.durationState.variableCol = first;
+    state.durationState.compareCol = preview.columns.find(c => c.toLowerCase() === `sim_${first.toLowerCase()}`) || '';
+    // The temperature thresholds make sense only for a temperature.
+    state.durationState.threshold1 = isTemp ? 25 : null;
+    state.durationState.threshold2 = isTemp ? 26 : null;
 
-    state.durationState.variableCol = findCol(/(indoor_temp|co2|power|temp)/i, 0);
-    state.durationState.compareCol = cols.find(c => /(sim_indoor_temp|sim_power|outdoor_temp)/i.test(c)) || '';
-
-    state.calibState.measuredCol = findCol(/(^indoor_temp|^power_kw|measured)/i, 0);
-    state.calibState.simulatedCol = findCol(/(sim_indoor_temp|sim_power|simulated|pred)/i, 1);
+    state.calibState.measuredCol = roles.measured || first;
+    state.calibState.simulatedCol = roles.simulated || (isTemp && roles.series.find(c => c !== first && isRoomTemperature(c))) || proposed[1] || first;
     // G14 acceptance criteria apply to energy / demand only.
-    state.calibState.quantity = /(power|energy|kwh|kw|_kw|demand|consum|load|gas|elec)/i.test(state.calibState.measuredCol) ? 'energy' : 'other';
+    state.calibState.quantity = isEnergy(state.calibState.measuredCol) ? 'energy' : 'other';
 
-    // Populate Editorial Table Variables
-    state.editorialState.variables = nonAxisCols
-      .filter(c => !/(zone|name|id|label)/i.test(c))
-      .map(c => {
-        const cl = c.toLowerCase();
-        let unit = '-';
-        let threshold: number | null = null;
-        if (cl.includes('temp')) {
-          unit = '°C';
-          threshold = cl.includes('out') ? null : 26.0;
-        } else if (cl.includes('rh') || cl.includes('hum')) {
-          unit = '%';
-          threshold = 70.0;
-        } else if (cl.includes('co2')) {
-          unit = 'ppm';
-          threshold = 1000;
-        } else if (cl.includes('power') || cl.includes('kw')) {
-          unit = 'kW';
-          threshold = 6.0;
-        }
-        return {
-          column: c,
-          selected: true,
-          unit,
-          threshold
-        };
-      });
+    // Editorial table: with many columns only the first ones are selected.
+    state.editorialState.variables = roles.series.map(c => ({
+      column: c,
+      selected: roles.series.length <= 12 || proposed.indexOf(c) < 8,
+      ...suggestUnit(c)
+    }));
 
     state.editorialState.plateSlots = [
-      nonAxisCols[0] || '',
-      nonAxisCols[1] || nonAxisCols[0] || '',
-      nonAxisCols[2] || nonAxisCols[0] || '',
-      nonAxisCols[3] || nonAxisCols[0] || ''
+      first,
+      proposed[1] || first,
+      proposed[2] || first,
+      proposed[3] || first
     ];
   }
 }
@@ -262,11 +247,14 @@ export async function loadFile(path: string, resetCanvas: boolean = true) {
 
     renderApp();
     if (preview.truncated) {
-      alert(t('truncation_alert')
+      alert(t(preview.memory_limited ? 'memory_banner' : 'truncation_alert')
         .replace('{shown}', rowCount(preview).toLocaleString())
-        .replace('{total}', preview.total_rows.toLocaleString()));
+        .replaceAll('{total}', preview.total_rows.toLocaleString()));
     }
   } catch (err) {
-    alert(`Error reading local file: ${err}`);
+    // The back end has dropped the previous table: re-sampling then works on the rows shown here.
+    if (state.rawDatasetBackup) state.rawDatasetBackup.id = undefined;
+    if (state.dataset) state.dataset.id = undefined;
+    alert(`${t('err_read_file')} ${err}`);
   }
 }

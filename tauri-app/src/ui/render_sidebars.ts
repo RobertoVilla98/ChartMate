@@ -1,6 +1,6 @@
 import { ensurePanelNormalized, getMultiPlotDimensions, getPanelLetter } from '../core/panels';
 import { state, t } from '../core/state';
-import { renderAddColumnOptions, renderColumnOptions, renderTraceCards } from './render_helpers';
+import { esc, renderAddColumnOptions, renderColumnOptions, renderTraceCards } from './render_helpers';
 
 export function renderSingleCanvasSubTabContent(): string {
   if (state.canvasSubTab === 'traces') {
@@ -9,14 +9,14 @@ export function renderSingleCanvasSubTabContent(): string {
         <section class="sidebar-section">
           <div class="sidebar-title">
             <span>${t('tf_title')}</span>
-            <span class="cm-badge cm-badge-sky">Filter</span>
+            <span class="cm-badge cm-badge-sky">${t('tf_badge')}</span>
           </div>
           <div style="display: flex; gap: 4px; margin-bottom: 8px; flex-wrap: wrap;">
-            <button class="timeframe-pill ${state.timeframeMode === 'all' ? 'active' : ''}" data-tf="all">Full</button>
-            <button class="timeframe-pill ${state.timeframeMode === 'day' ? 'active' : ''}" data-tf="day">1 Day</button>
-            <button class="timeframe-pill ${state.timeframeMode === 'week' ? 'active' : ''}" data-tf="week">1 Week</button>
-            <button class="timeframe-pill ${state.timeframeMode === 'month' ? 'active' : ''}" data-tf="month">1 Month</button>
-            <button class="timeframe-pill ${state.timeframeMode === 'custom' ? 'active' : ''}" data-tf="custom">Custom</button>
+            <button class="timeframe-pill ${state.timeframeMode === 'all' ? 'active' : ''}" data-tf="all">${t('tf_all')}</button>
+            <button class="timeframe-pill ${state.timeframeMode === 'day' ? 'active' : ''}" data-tf="day">${t('tf_day')}</button>
+            <button class="timeframe-pill ${state.timeframeMode === 'week' ? 'active' : ''}" data-tf="week">${t('tf_week')}</button>
+            <button class="timeframe-pill ${state.timeframeMode === 'month' ? 'active' : ''}" data-tf="month">${t('tf_month')}</button>
+            <button class="timeframe-pill ${state.timeframeMode === 'custom' ? 'active' : ''}" data-tf="custom">${t('tf_custom')}</button>
           </div>
           <div class="form-row">
             <div class="form-group" style="flex: 1; margin-bottom: 0;">
@@ -129,7 +129,7 @@ export function renderSingleCanvasSubTabContent(): string {
         <div class="sidebar-title">${t('x_decimals_title')}</div>
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">${t('x_custom_title')}</label>
-          <input type="text" class="form-input" id="axis-x-title" value="${state.xTitle}" placeholder="${state.selectedX || 'Time'}" />
+          <input type="text" class="form-input" id="axis-x-title" value="${esc(state.xTitle)}" placeholder="${state.selectedX || 'Time'}" />
         </div>
       </section>
     `;
@@ -294,11 +294,11 @@ export function renderMultiPlotSubTabContent(): string {
           </button>
           <button class="topo-btn ${state.mpTopology === '2x2' ? 'active' : ''}" data-topo="2x2">
             <span>▦ Grid 2×2</span>
-            <span style="font-size: 0.68rem; opacity: 0.8;">4 Cells</span>
+            <span style="font-size: 0.68rem; opacity: 0.8;">4 ${t('cells')}</span>
           </button>
           <button class="topo-btn ${state.mpTopology === '1x2' ? 'active' : ''}" data-topo="1x2">
             <span>◫ Side 1×2</span>
-            <span style="font-size: 0.68rem; opacity: 0.8;">2 Cells</span>
+            <span style="font-size: 0.68rem; opacity: 0.8;">2 ${t('cells')}</span>
           </button>
         </div>
 
@@ -385,11 +385,11 @@ export function renderMultiPlotSubTabContent(): string {
           <div class="form-row">
             <div class="form-group" style="flex: 1;">
               <label class="form-label">${t('mp_panel_title_label')}</label>
-              <input type="text" class="form-input" id="mp-active-y1-title" value="${panel.yTitle || ''}" placeholder="Y1 Title" />
+              <input type="text" class="form-input" id="mp-active-y1-title" value="${esc(panel.yTitle || '')}" placeholder="Y1 Title" />
             </div>
             <div class="form-group" style="flex: 1;">
               <label class="form-label">${t('mp_panel_y2_title_label')}</label>
-              <input type="text" class="form-input" id="mp-active-y2-title" value="${panel.y2Title || ''}" placeholder="Optional Y2" />
+              <input type="text" class="form-input" id="mp-active-y2-title" value="${esc(panel.y2Title || '')}" placeholder="Optional Y2" />
             </div>
           </div>
 
@@ -452,7 +452,7 @@ export function renderMultiPlotSubTabContent(): string {
                 <div style="display: flex; align-items: center; gap: 6px; flex: 1; margin-right: 6px;">
                   <span style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">Y:</span>
                   <select class="trace-select sel-mptrace-col" data-mptidx="${tIdx}" style="font-weight: 600; flex: 1;">
-                    <option value="">-- Select --</option>
+                    <option value="">${t('select_opt')}</option>
                     ${renderColumnOptions(tr.column)}
                   </select>
                 </div>
@@ -549,11 +549,11 @@ export function renderMultiPlotSubTabContent(): string {
       <div class="sidebar-title">${t('mp_macro_title')}</div>
       <div class="form-group">
         <label class="form-label">${t('mp_macro_x_label')}</label>
-        <input type="text" class="form-input" id="mp-macro-x" value="${state.mpMacroX}" placeholder="${t('mp_macro_x_placeholder')}" />
+        <input type="text" class="form-input" id="mp-macro-x" value="${esc(state.mpMacroX)}" placeholder="${t('mp_macro_x_placeholder')}" />
       </div>
       <div class="form-group" style="margin-bottom: 0;">
         <label class="form-label">${t('mp_macro_y_label')}</label>
-        <input type="text" class="form-input" id="mp-macro-y" value="${state.mpMacroY}" placeholder="${t('mp_macro_y_placeholder')}" />
+        <input type="text" class="form-input" id="mp-macro-y" value="${esc(state.mpMacroY)}" placeholder="${t('mp_macro_y_placeholder')}" />
       </div>
     </section>
 

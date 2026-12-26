@@ -1,8 +1,9 @@
 import { decodeDataset } from '../data/table';
 import { invoke } from '@tauri-apps/api/core';
-import { state } from '../core/state';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { state, t } from '../core/state';
 import type { DatasetPreview, SqlConnectionStatus } from '../core/types';
-import { applyDatasetMetadata, handleFileSelect, loadFile } from '../data/loader';
+import { applyDatasetMetadata, calculateTimeframeDates, handleFileSelect, loadFile } from '../data/loader';
 import { renderApp } from '../ui/render_app';
 
 export function attachDataEvents() {
@@ -80,7 +81,7 @@ export function attachDataEvents() {
       applyDatasetMetadata(preview, true);
       renderApp();
     } catch (err) {
-      alert(`SQL Query Error: ${err}`);
+      alert(`${t('err_sql')} ${err}`);
     }
   });
 
@@ -100,22 +101,6 @@ export function attachDataEvents() {
   dropzone?.addEventListener('click', handleFileSelect);
   document.getElementById('btn-map-load-file')?.addEventListener('click', handleFileSelect);
 
-  dropzone?.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    dropzone.classList.add('dragover');
-  });
-  dropzone?.addEventListener('dragleave', () => {
-    dropzone.classList.remove('dragover');
-  });
-  dropzone?.addEventListener('drop', async (e) => {
-    e.preventDefault();
-    dropzone.classList.remove('dragover');
-    if (e.dataTransfer && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      const filePath = (file as any).path || file.name;
-      await loadFile(filePath);
-    }
-  });
 
   // Delimiter & Decimal Config
   document.getElementById('cfg-separator')?.addEventListener('change', (e) => {
@@ -142,6 +127,19 @@ export function attachDataEvents() {
   });
   document.getElementById('cfg-ts-format')?.addEventListener('input', (e) => {
     state.timestampFormat = (e.target as HTMLInputElement).value;
+  });
+}
+
+/**
+ * Files dropped on the window. Tauri takes the drop before the page and gives the real path, which
+ * a web page never sees. Registered once, at start-up.
+ */
+export async function attachFileDrop() {
+  await getCurrentWebview().onDragDropEvent(({ payload }) => {
+    const zone = document.getElementById('dropzone-data');
+    if (payload.type === 'enter' || payload.type === 'over') zone?.classList.add('dragover');
+    else zone?.classList.remove('dragover');
+    if (payload.type === 'drop' && payload.paths.length > 0) loadFile(payload.paths[0]);
   });
 }
 
@@ -178,15 +176,17 @@ export function attachResamplingEvents() {
       }
       state.dataset = resampled;
       state.isResampled = true;
+      if (state.timeframeMode === 'all') calculateTimeframeDates('all');
       renderApp();
     } catch (err) {
-      alert(`Resampling error: ${err}`);
+      alert(`${t('err_resample')} ${err}`);
     }
   });
   document.getElementById('btn-resample-reset')?.addEventListener('click', () => {
     if (state.rawDatasetBackup) {
       state.dataset = state.rawDatasetBackup;
       state.isResampled = false;
+      if (state.timeframeMode === 'all') calculateTimeframeDates('all');
       renderApp();
     }
   });

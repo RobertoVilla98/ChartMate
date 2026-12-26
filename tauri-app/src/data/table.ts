@@ -6,6 +6,7 @@
 // `rows: string[][]` view is built lazily, only when a module still asks for it (building it for
 // 10^6 rows costs about a second, which the plotting path no longer pays).
 import type { DatasetPreview } from '../core/types';
+import { timeAxis } from '../source.ts';
 
 export type ColumnData = Float64Array | string[];
 
@@ -18,10 +19,15 @@ export function fmtCell(x: number): string {
   return Number.isFinite(x) ? String(x) : '';
 }
 
+/** "2024-01-01", "01/02/2024", "1.2.2024" or "00:15". */
+export const DATE_OR_TIME = /^\d{1,4}(?:[-/:]\d|\.\d{1,2}\.\d)/;
+
 /** Parses a text cell (decimal comma and thousands separators accepted); null when not a number. */
 export function parseNumericText(raw: string | null | undefined): number | null {
   let s = String(raw ?? '').trim();
   if (s === '' || s === 'null' || s === 'nan' || s === 'None') return null;
+  // Dates and times ("2024-01-01", "01/02/2024", "00:15") are not numbers.
+  if (DATE_OR_TIME.test(s)) return null;
   if (s.includes(',') && s.includes('.')) {
     s = s.indexOf('.') < s.indexOf(',') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
   } else if (s.includes(',')) {
@@ -102,6 +108,7 @@ export function decodeDataset(payload: ArrayBuffer | Uint8Array | number[]): Dat
     suggested_ts_col: h.suggested_ts_col ?? undefined,
     suggested_ts_format: h.suggested_ts_format ?? undefined,
     truncated: h.truncated,
+    memory_limited: h.memory_limited,
     row_limit: h.row_limit,
     notes: h.notes,
     parse_ms: h.parse_ms
@@ -141,10 +148,19 @@ export function numericValues(ds: DatasetPreview, name: string, idx?: Int32Array
 }
 
 /** Values for an axis: text columns as text, numeric columns as numbers (null for gaps). */
+/** Row order that sorts the data along a time axis; undefined when the file is already in order. */
+export function timeOrder(ds: DatasetPreview, name: string): number[] | undefined {
+  const c = getColumn(ds, name);
+  if (!c || isNumericColumn(c)) return undefined;
+  return timeAxis(ds, ds.columns.indexOf(name))?.order ?? undefined;
+}
+
 export function axisValues(ds: DatasetPreview, name: string, idx?: Int32Array | number[]): (string | number | null)[] {
   const c = getColumn(ds, name);
   if (!c) return [];
   if (isNumericColumn(c)) return numericValues(ds, name, idx);
+  const time = timeAxis(ds, ds.columns.indexOf(name));
+  if (time) return idx ? Array.from(idx, i => time.text[i]) : Array.from(time.text);
   return idx ? Array.from(idx, i => c[i]) : c.slice();
 }
 

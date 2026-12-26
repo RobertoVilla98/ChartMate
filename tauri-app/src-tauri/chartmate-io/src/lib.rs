@@ -112,13 +112,32 @@ pub fn detect_timestamp_metadata(headers: &[String], rows: &[Vec<String>]) -> (O
     let mut ts_col = None;
     let mut ts_idx = None;
 
-    for (i, h) in headers.iter().enumerate() {
+    let by_name = |h: &String| {
         let hl = h.to_lowercase();
-        if hl.contains("time") || hl.contains("date") || hl.contains("data") || hl.contains("giorno") || hl == "t" {
-            ts_col = Some(h.clone());
-            ts_idx = Some(i);
-            break;
-        }
+        hl.contains("time") || hl.contains("date") || hl.contains("data") || hl.contains("giorno") || hl == "t" || hl == "ts"
+    };
+    // The first non-empty value of a sample decides whether the column holds dates.
+    let sample = |i: usize| {
+        rows.iter()
+            .take(50)
+            .filter_map(|r| r.get(i))
+            .find(|v| !v.trim().is_empty())
+    };
+    let holds_dates = |i: usize| {
+        sample(i)
+            // After 1900: a version number such as "1.2.3" is not a date.
+            .is_some_and(|v| parse_timestamp_to_epoch(v).is_some_and(|e| e > -2_208_988_800))
+    };
+    let has_clock = |i: usize| sample(i).is_some_and(|v| v.contains(':'));
+    let named = |ok: &dyn Fn(usize) -> bool| headers.iter().enumerate().position(|(i, h)| by_name(h) && ok(i));
+    // A name and full timestamps, else a name and dates, else dates under any name ("rilevato_il"), else the name alone.
+    let found = named(&|i| holds_dates(i) && has_clock(i))
+        .or_else(|| named(&holds_dates))
+        .or_else(|| (0..headers.len()).find(|&i| holds_dates(i)))
+        .or_else(|| named(&|_| true));
+    if let Some(i) = found {
+        ts_col = Some(headers[i].clone());
+        ts_idx = Some(i);
     }
 
     let mut detected_format = None;
@@ -177,9 +196,9 @@ pub fn load_columnar(file_path: &str, options: Option<ParseOptions>) -> Result<C
         formats::Format::Parquet => columnar::read_parquet_columns(file_path, limit)?,
         formats::Format::Spreadsheet => columnar::read_spreadsheet_columns(file_path, limit)?,
         formats::Format::Text => {
-            let mut file = File::open(file_path).map_err(|e| format!("Impossibile aprire file: {}", e))?;
+            let mut file = File::open(file_path).map_err(|e| format!("Cannot open file: {}", e))?;
             let mut buffer = Vec::new();
-            file.read_to_end(&mut buffer).map_err(|e| format!("Errore lettura file: {}", e))?;
+            file.read_to_end(&mut buffer).map_err(|e| format!("Error reading file: {}", e))?;
             let (delimiter, sep_name) = detect_delimiter(&buffer, opts.separator.as_deref());
             let decimal_comma = opts.decimal.as_deref() == Some(",");
             let (mut t, total) = columnar::read_csv_columns(&buffer, delimiter, decimal_comma, limit)?;
@@ -195,7 +214,7 @@ pub fn load_columnar(file_path: &str, options: Option<ParseOptions>) -> Result<C
     let mut ds = ColumnarDataset::from_table(table, total, limit);
     if ds.truncated {
         ds.notes.push(format!(
-            "Il file ha {} righe: caricate solo le prime {} (limite righe). Usare il ricampionamento o aumentare il limite.",
+            "The file has {} rows: only the first {} were loaded (row limit). Raise the limit to read them all.",
             ds.total_rows,
             ds.nrows()
         ));
@@ -266,8 +285,8 @@ pub fn parse_timestamp_to_epoch(ts: &str) -> Option<i64> {
         } else {
             (p2 as i64, p1, p0 as u32)
         }
-    } else if date_part.contains('/') {
-        let dparts: Vec<&str> = date_part.split('/').collect();
+    } else if date_part.contains(['/', '.']) {
+        let dparts: Vec<&str> = date_part.split(['/', '.']).collect();
         if dparts.len() != 3 {
             return None;
         }
@@ -397,7 +416,7 @@ pub fn resample_file(
             table.push(name, col);
         }
     }
-    let ts_idx = table.names.iter().position(|c| c == &timestamp_col).ok_or("Colonna timestamp non trovata")?;
+    let ts_idx = table.names.iter().position(|c| c == &timestamp_col).ok_or("Timestamp column not found")?;
     Ok(resampled_dataset(&table, ts_idx, &timestamp_col, &interval, &agg_method).to_preview())
 }
 
@@ -413,7 +432,21 @@ mod tests {
     }
 
     #[test]
+    fn timestamp_column_is_found_by_its_values() {
+        let h = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        let find = |names: &[&str], row: &[&str]| detect_timestamp_metadata(&h(names), &[h(row)]).0;
+        assert_eq!(find(&["id", "ts", "temp"], &["1", "2026-03-01 00:15:00", "21.5"]).as_deref(), Some("ts"));
+        assert_eq!(find(&["giorno", "ts"], &["2026-03-01", "2026-03-01 00:15:00"]).as_deref(), Some("ts"));
+        assert_eq!(find(&["id", "rilevato_il"], &["1", "2026-03-01"]).as_deref(), Some("rilevato_il"));
+        // A name alone does not win over a column that holds dates.
+        assert_eq!(find(&["DATA_SOURCE", "DATA_INS"], &["sensor", "17/02/2017"]).as_deref(), Some("DATA_INS"));
+        assert_eq!(find(&["version", "value"], &["1.2.3", "4.5"]), None);
+    }
+
+    #[test]
     fn test_timestamp_parsing_and_resampling() {
+        assert_eq!(parse_timestamp_to_epoch("17.02.2017 08:30"), parse_timestamp_to_epoch("2017-02-17 08:30:00"));
+        assert_eq!(parse_timestamp_to_epoch("17/02/2017"), parse_timestamp_to_epoch("2017-02-17"));
         let cols = vec!["timestamp".to_string(), "temp".to_string(), "zone".to_string()];
         let rows = vec![
             vec!["2026-09-01 00:10:00".to_string(), "20.0".to_string(), "A".to_string()],
@@ -448,12 +481,12 @@ pub struct FileFingerprint {
 
 pub fn file_fingerprint(path: &str) -> Result<FileFingerprint, String> {
     use sha2::{Digest, Sha256};
-    let mut f = File::open(path).map_err(|e| format!("Impossibile aprire {}: {}", path, e))?;
+    let mut f = File::open(path).map_err(|e| format!("Cannot open {}: {}", path, e))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
     let mut size = 0u64;
     loop {
-        let n = f.read(&mut buf).map_err(|e| format!("Errore lettura {}: {}", path, e))?;
+        let n = f.read(&mut buf).map_err(|e| format!("Error reading {}: {}", path, e))?;
         if n == 0 {
             break;
         }

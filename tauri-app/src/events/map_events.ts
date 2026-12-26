@@ -1,6 +1,8 @@
+// The browser confirm() is replaced by Tauri with one that returns a promise: this one is awaited.
+import { confirm } from '@tauri-apps/plugin-dialog';
 import { updateMapChart } from '../charts/map';
-import { MAP_PRESETS, state } from '../core/state';
-import { persistProjectsStore, saveMapConfig } from '../data/persistence';
+import { MAP_PRESETS, state, t } from '../core/state';
+import { applyMapConfig, persistProjectsStore, saveMapConfig } from '../data/persistence';
 import { renderApp } from '../ui/render_app';
 
 export function attachMapEvents() {
@@ -80,23 +82,7 @@ export function attachMapEvents() {
   document.getElementById('sel-map')?.addEventListener('change', (e) => {
     const mapName = (e.target as HTMLSelectElement).value;
     if (mapName && state.activeProject && state.projectsStore[state.activeProject]?.maps?.[mapName]) {
-      const cfg = state.projectsStore[state.activeProject].maps![mapName];
-      state.activeMap = cfg.name;
-      state.mapMode = cfg.mode;
-      state.mapBasemap = cfg.basemap;
-      if (cfg.lat_col) state.geoLatCol = cfg.lat_col;
-      if (cfg.lon_col) state.geoLonCol = cfg.lon_col;
-      if (cfg.coord_format) state.geoCoordFormat = cfg.coord_format;
-      state.mapColorCol = cfg.color_col;
-      state.mapSizeCol = cfg.size_col;
-      state.mapClusterEnabled = cfg.cluster_enabled;
-      state.mapClusterAgg = cfg.cluster_agg;
-      state.mapClusterGridDeg = cfg.cluster_grid_deg;
-      state.mapColorscale = cfg.colorscale;
-      state.mapDecimals = cfg.decimals || '1';
-      state.mapPreset = cfg.preset as any;
-      state.mapWidthCm = cfg.width_cm;
-      state.mapHeightCm = cfg.height_cm;
+      applyMapConfig(state.projectsStore[state.activeProject].maps![mapName]);
       renderApp();
     }
   });
@@ -106,7 +92,7 @@ export function attachMapEvents() {
   });
 
   document.getElementById('btn-new-map')?.addEventListener('click', async () => {
-    const newName = prompt('Enter new Map name:', `Map_${Date.now().toString().slice(-3)}`);
+    const newName = prompt(t('prompt_map'), `Map_${Date.now().toString().slice(-3)}`);
     if (newName && newName.trim()) {
       state.activeMap = newName.trim();
       await saveMapConfig(newName.trim());
@@ -115,6 +101,7 @@ export function attachMapEvents() {
 
   document.getElementById('btn-delete-map')?.addEventListener('click', async () => {
     if (!state.activeProject || !state.projectsStore[state.activeProject]?.maps) return;
+    if (!await confirm(t('confirm_delete').replace('{name}', state.activeMap))) return;
     delete state.projectsStore[state.activeProject].maps![state.activeMap];
     await persistProjectsStore();
     renderApp();

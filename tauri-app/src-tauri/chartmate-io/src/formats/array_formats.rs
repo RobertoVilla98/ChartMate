@@ -46,7 +46,7 @@ pub fn arrays_to_table(arrs: Vec<Arr>, kind: &str, matlab_datenum: bool) -> Resu
         .iter()
         .max_by(|a, b| a.1.cmp(b.1).then(a.0.cmp(b.0)))
         .map(|(len, _)| *len)
-        .ok_or_else(|| format!("{}: nessuna variabile 1-D o 2-D leggibile come colonna", kind))?;
+        .ok_or_else(|| format!("{}: no 1-D or 2-D variable readable as a column", kind))?;
 
     let mut table = Table { kind: kind.to_string(), ..Default::default() };
     let mut skipped: Vec<String> = Vec::new();
@@ -97,7 +97,7 @@ pub fn arrays_to_table(arrs: Vec<Arr>, kind: &str, matlab_datenum: bool) -> Resu
             skipped.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
         ));
     }
-    table.kind = format!("{} ({} colonne, {} righe)", kind, table.cols.len(), n);
+    table.kind = format!("{} ({} columns, {} rows)", kind, table.cols.len(), n);
     Ok(table)
 }
 
@@ -227,7 +227,7 @@ fn read_h5_dataset(ds: &Dataset, path: &str, out: &mut Vec<Arr>, notes: &mut Vec
                 let v: Vec<f64> = raw.chunks_exact(es).map(|c| num_from_bytes(c, &dt).unwrap_or(f64::NAN)).collect();
                 out.push(Arr { name: path.to_string(), shape, data: Col::Num(v), units });
             }
-            _ => return Err("tipo di dato non supportato".into()),
+            _ => return Err("unsupported data type".into()),
         }
         Ok(())
     })();
@@ -262,8 +262,8 @@ pub fn read_hdf5(path: &str) -> Result<Table, String> {
 }
 
 fn read_hdf5_as(path: &str, kind: &str, matlab: bool) -> Result<Table, String> {
-    let file = Hdf5File::open(path).map_err(|e| format!("Impossibile aprire file {}: {}", kind, e))?;
-    let root = file.root_group().map_err(|e| format!("Errore lettura gruppo radice {}: {}", kind, e))?;
+    let file = Hdf5File::open(path).map_err(|e| format!("Cannot open {} file: {}", kind, e))?;
+    let root = file.root_group().map_err(|e| format!("Error reading root group {}: {}", kind, e))?;
     let mut arrs = Vec::new();
     let mut notes = Vec::new();
     walk_h5(&root, "", &mut arrs, &mut notes, 0);
@@ -295,9 +295,9 @@ fn read_hdf5_as(path: &str, kind: &str, matlab: bool) -> Result<Table, String> {
 pub fn read_netcdf(path: &str) -> Result<Table, String> {
     use netcdf_reader::NcFile;
     use netcdf_reader::NcType;
-    let file = NcFile::open(path).map_err(|e| format!("Impossibile aprire file netCDF: {}", e))?;
+    let file = NcFile::open(path).map_err(|e| format!("Cannot open netCDF file: {}", e))?;
     let kind = format!("netCDF {:?}", file.format());
-    let vars = file.variables().map_err(|e| format!("Errore lettura variabili netCDF: {}", e))?;
+    let vars = file.variables().map_err(|e| format!("Error reading netCDF variables: {}", e))?;
     let mut arrs = Vec::new();
     let mut notes = Vec::new();
     for var in vars {
@@ -326,7 +326,7 @@ pub fn read_netcdf(path: &str) -> Result<Table, String> {
                 }
             },
             NcType::Compound { .. } | NcType::Opaque { .. } | NcType::VLen { .. } | NcType::Array { .. } => {
-                notes.push(format!("{}: tipo definito dall'utente non supportato", name));
+                notes.push(format!("{}: user-defined type not supported", name));
                 continue;
             }
             _ => {
@@ -356,7 +356,7 @@ pub fn read_matlab(path: &str) -> Result<Table, String> {
     let mut head = vec![0u8; 520];
     {
         use std::io::Read;
-        let mut f = std::fs::File::open(path).map_err(|e| format!("Impossibile aprire file MATLAB: {}", e))?;
+        let mut f = std::fs::File::open(path).map_err(|e| format!("Cannot open MATLAB file: {}", e))?;
         let n = f.read(&mut head).unwrap_or(0);
         head.truncate(n);
     }
@@ -364,9 +364,9 @@ pub fn read_matlab(path: &str) -> Result<Table, String> {
         return read_hdf5_as(path, "MATLAB v7.3", true);
     }
 
-    let f = std::fs::File::open(path).map_err(|e| format!("Impossibile aprire file MATLAB: {}", e))?;
+    let f = std::fs::File::open(path).map_err(|e| format!("Cannot open MATLAB file: {}", e))?;
     let mat = matfile::MatFile::parse(std::io::BufReader::new(f))
-        .map_err(|e| format!("Errore decodifica MATLAB (supportati v4/v5/v7 numerici e v7.3): {:?}", e))?;
+        .map_err(|e| format!("MATLAB decoding error (numeric v4/v5/v7 and v7.3 are supported): {:?}", e))?;
     let mut arrs = Vec::new();
     for a in mat.arrays() {
         let size = a.size().clone();
@@ -398,6 +398,6 @@ pub fn read_matlab(path: &str) -> Result<Table, String> {
         arrs.push(Arr { name: a.name().to_string(), shape: size, data: Col::Num(data), units: None });
     }
     let mut t = arrays_to_table(arrs, "MATLAB v5", true)?;
-    t.notes.push("Strutture, celle e char array MATLAB non sono importati (solo array numerici).".into());
+    t.notes.push("MATLAB structs, cells and char arrays are not imported (numeric arrays only).".into());
     Ok(t)
 }

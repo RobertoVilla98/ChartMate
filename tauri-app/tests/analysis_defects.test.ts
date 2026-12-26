@@ -32,7 +32,7 @@ test('exported text uses one standard font following the user font, ticks includ
               `<text style="font-family: Outfit, sans-serif; font-size: 11px">T</text>`;
   const pdf = standardizeFontsFor(svg, 'pdf', 'Outfit, sans-serif');
   assert.ok(!/Courier|JetBrains|Outfit/.test(pdf), pdf);
-  assert.equal((pdf.match(/font-family: Helvetica/g) || []).length, 2);
+  assert.equal((pdf.match(/font-family: helvetica/g) || []).length, 2);
   const svgOut = standardizeFontsFor(svg, 'svg', 'Times New Roman, serif');
   assert.equal((svgOut.match(/Times New Roman/g) || []).length, 2);
   assert.ok(!/JetBrains|Outfit/.test(svgOut));

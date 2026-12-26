@@ -1,5 +1,6 @@
-import { dayKey, dowOf, nRowsOf, strideIndices, numGetter, textGetter, timeColumn, timestampMs, type Rows } from './source.ts';
+import { dayKey, dowOf, nRowsOf, strideIndices, numGetter, textGetter, timeAxis, timeColumn, timestampMs, type Rows } from './source.ts';
 import type { GridFrameConfig } from './core/types';
+import { EDGE, estimateAxisHeight, estimateAxisWidth, gridDomains, wrapText, type FigureMeasure } from './charts/figure_fit.ts';
 
 export interface CarpetPlotState {
   variableCol: string;
@@ -312,6 +313,19 @@ export function buildCarpetPlotFigure(
   }
 
   dayList.sort();
+  // Calendar axis: days without data stay visible as empty columns, instead of being skipped.
+  const calendar = cfg.dayFilter === 'all' && dayList.length > 0;
+  if (calendar) {
+    const d0 = dayNumOf.get(dayList[0])!, d1 = dayNumOf.get(dayList[dayList.length - 1])!;
+    if (d1 - d0 < 4000 && d1 - d0 + 1 > dayList.length) {
+      dayList.length = 0;
+      for (let d = d0; d <= d1; d++) {
+        const key = dayKey(d * 86_400_000);
+        dayList.push(key);
+        dayNumOf.set(key, d);
+      }
+    }
+  }
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
 
   const zMatrix: (number | null)[][] = Array.from({ length: 24 }, () =>
@@ -338,15 +352,19 @@ export function buildCarpetPlotFigure(
     colorscale: cscale,
     zmin: cfg.zMin !== null && Number.isFinite(cfg.zMin) ? cfg.zMin : undefined,
     zmax: cfg.zMax !== null && Number.isFinite(cfg.zMax) ? cfg.zMax : undefined,
-    connectgaps: true,
+    // Hours without data stay white: no value is invented.
+    connectgaps: false,
     hoverongaps: false,
     colorbar: {
       title: {
-        text: `${cfg.variableCol} (${cfg.aggMethod.toUpperCase()})`,
+        text: `${cfg.variableCol} (${cfg.aggMethod})`,
+        side: 'right',
         font: { family: fontFamily, size: fontSize, color: '#000000' }
       },
+      thickness: 14,
+      outlinewidth: 0,
       tickformat: tickFmt,
-      tickfont: { family: 'JetBrains Mono, monospace', size: Math.max(9, fontSize - 1), color: '#000000' }
+      tickfont: { family: 'JetBrains Mono, monospace', size: Math.max(6, fontSize - 1), color: '#000000' }
     },
     hovertemplate: `<b>Date</b>: %{x}<br><b>Hour</b>: %{y}<br><b>${cfg.variableCol}</b>: %{z:${tickFmt || '.2f'}}<extra></extra>`
   };
@@ -371,14 +389,15 @@ export function buildCarpetPlotFigure(
     plot_bgcolor: '#ffffff',
     font: { family: fontFamily, size: fontSize, color: '#000000' },
     title: {
-      text: `<b>Carpet Plot (2D Day–Hour Matrix)</b> — ${cfg.variableCol}`,
+      text: `<b>Carpet Plot</b> — ${cfg.variableCol}`,
       font: { family: fontFamily, size: fontSize + 2, color: '#000000' },
       x: 0.02,
       xanchor: 'left'
     },
     xaxis: {
-      title: { text: 'Monitoring Date [YYYY-MM-DD]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
-      type: 'category',
+      title: { text: 'Date', font: { family: fontFamily, size: fontSize, color: '#000000' } },
+      type: calendar ? 'date' : 'category',
+      tickangle: 0,
       showline: true,
       linecolor: '#000000',
       linewidth: 1.4,
@@ -386,9 +405,9 @@ export function buildCarpetPlotFigure(
       tickfont: { family: 'JetBrains Mono, monospace', size: Math.max(9, fontSize - 1), color: '#000000' }
     },
     yaxis: {
-      title: { text: 'Solar Hour of Day [00:00 – 23:00]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
+      title: { text: 'Hour of day', font: { family: fontFamily, size: fontSize, color: '#000000' } },
       type: 'category',
-      dtick: 2,
+      dtick: heightPx < 320 ? 6 : heightPx < 480 ? 4 : 2,
       showline: true,
       linecolor: '#000000',
       linewidth: 1.4,
@@ -449,6 +468,48 @@ export const ADAPTIVE_TRM_RANGE = {
   ashrae55: [10, 33.5] as const
 };
 
+/** Hours as text: "336", "84.5", "0.25". */
+export function fmtHours(h: number): string {
+  if (!Number.isFinite(h)) return '—';
+  return String(Number(h.toFixed(h >= 100 ? 0 : h >= 10 ? 1 : 2)));
+}
+
+/** The comfort counters are filled with samples: converts them to hours. */
+function samplesToHours(kpi: ComfortKpiSummary, dt: number): void {
+  for (const k of ['totalHours', 'cat1Hours', 'cat2Hours', 'cat3Hours', 'overheatHours', 'undercoolHours', 'outOfRangeHours', 'warmupHours', 'humidityLimitHours'] as const) {
+    if (kpi[k] !== undefined) kpi[k] = kpi[k]! * dt;
+  }
+}
+
+/** Smaller and lighter markers as the points increase. */
+function markerStyle(n: number): { size: number; opacity: number } {
+  return n > 20_000 ? { size: 2.5, opacity: 0.35 } : n > 3_000 ? { size: 3.5, opacity: 0.5 } : n > 800 ? { size: 4.5, opacity: 0.7 } : { size: 6, opacity: 0.82 };
+}
+
+/**
+ * Default range [lo, hi], extended to the data. With more than 1000 samples the most extreme 0.1 %
+ * on each side is left out: one faulty reading would otherwise flatten the whole chart.
+ */
+export function spanRange(values: number[], lo: number, hi: number): [number, number] {
+  if (values.length === 0) return [lo, hi];
+  const s = Float64Array.from(values).sort();
+  const cut = s.length > 1000 ? Math.floor(s.length * 0.001) : 0;
+  return [Math.min(lo, Math.floor(s[cut] - 0.5)), Math.max(hi, Math.ceil(s[s.length - 1 - cut] + 0.5))];
+}
+
+/** Says how many samples lie outside the axes, so that none disappears unnoticed. */
+function outsideNote(x: number[], y: number[], layout: any, fontFamily: string, fontSize: number): any[] {
+  const [x0, x1] = layout.xaxis.range, [y0, y1] = layout.yaxis.range;
+  let n = 0;
+  for (let i = 0; i < x.length; i++) if (x[i] < x0 || x[i] > x1 || y[i] < y0 || y[i] > y1) n++;
+  if (n === 0) return [];
+  return [{
+    text: `${n} sample${n > 1 ? 's' : ''} outside the axes`, showarrow: false, xref: 'x domain', yref: 'y domain',
+    x: 0.99, y: 0.01, xanchor: 'right', yanchor: 'bottom', borderpad: 1, bgcolor: 'rgba(255,255,255,0.85)',
+    font: { family: fontFamily, size: Math.max(6, fontSize - 2), color: '#000000' }
+  }];
+}
+
 export function buildThermalComfortFigure(
   columns: string[],
   rows: Rows,
@@ -480,6 +541,9 @@ export function buildThermalComfortFigure(
   };
 
   const traces: any[] = [];
+  // Samples are counted first, then converted to hours with the sampling step (15-min data: 0.25 h).
+  const dt = resolveDtHours(rows, columns.indexOf(tsCol), 'auto', 1).dt;
+  const hrs = (samples: number) => `${fmtHours(samples * dt)} h`;
 
   if (cfg.normMode === 'psychro') {
     // Psychrometric T-RH Chart
@@ -492,7 +556,7 @@ export function buildThermalComfortFigure(
       fill: 'toself',
       fillcolor: 'rgba(2, 132, 199, 0.10)',
       line: { color: '#0284c7', width: 1.8, dash: 'dash' },
-      name: 'Winter Comfort (20–24°C, 30–70% RH)'
+      name: 'Winter zone (20–24 °C, 30–70 %)'
     });
 
     // 2. Summer Comfort Polygon (23-26°C, 30-70% RH)
@@ -504,7 +568,7 @@ export function buildThermalComfortFigure(
       fill: 'toself',
       fillcolor: 'rgba(5, 150, 105, 0.14)',
       line: { color: '#059669', width: 2.0, dash: 'solid' },
-      name: 'Summer Comfort (23–26°C, 30–70% RH)'
+      name: 'Summer zone (23–26 °C, 30–70 %)'
     });
 
     // 3. Psychrometric Iso-Humidity Line x = 12 g/kg (Upper condensation/mold threshold)
@@ -512,7 +576,7 @@ export function buildThermalComfortFigure(
     const rh12Curve: number[] = [];
     const xLimit = 0.012; // 12 g/kg
     const patm = 101.325;
-    for (let t = 15; t <= 34; t += 0.5) {
+    for (let t = 10; t <= 45; t += 0.5) {
       const psat = 0.61078 * Math.exp((17.27 * t) / (t + 237.3));
       const pv = (patm * xLimit) / (0.62198 + xLimit);
       const rhLimit = Math.min(100, (pv / psat) * 100);
@@ -525,7 +589,7 @@ export function buildThermalComfortFigure(
       x: tCurve,
       y: rh12Curve,
       line: { color: '#e11d48', width: 1.8, dash: 'dot' },
-      name: 'Max Humidity Limit (x = 12 g/kg)'
+      name: 'Humidity ratio 12 g/kg'
     });
 
     const ptsInX: number[] = [];
@@ -571,8 +635,8 @@ export function buildThermalComfortFigure(
       mode: 'markers',
       x: ptsInX,
       y: ptsInY,
-      marker: { color: '#059669', size: 6.5, opacity: 0.8, line: { color: '#000000', width: 0.5 } },
-      name: `Compliant (${ptsInX.length} h)`
+      marker: { color: '#059669', ...markerStyle(ptsInX.length + ptsOutX.length) },
+      name: `Compliant (${hrs(ptsInX.length)})`
     });
 
     if (ptsOutX.length > 0) {
@@ -581,8 +645,8 @@ export function buildThermalComfortFigure(
         mode: 'markers',
         x: ptsOutX,
         y: ptsOutY,
-        marker: { color: '#e11d48', size: 6.5, symbol: 'diamond', opacity: 0.85 },
-        name: `Out of Zone (${ptsOutX.length} h)`
+        marker: { color: '#e11d48', symbol: 'diamond', ...markerStyle(ptsInX.length + ptsOutX.length) },
+        name: `Out of zone (${hrs(ptsOutX.length)})`
       });
     }
 
@@ -593,6 +657,8 @@ export function buildThermalComfortFigure(
       kpi.overheatPct = (kpi.overheatHours / kpi.totalHours) * 100;
       kpi.undercoolPct = (kpi.undercoolHours / kpi.totalHours) * 100;
     }
+    samplesToHours(kpi, dt);
+    const allT = [...ptsInX, ...ptsOutX], allRh = [...ptsInY, ...ptsOutY];
 
     const layout: any = {
       width: widthPx,
@@ -602,16 +668,17 @@ export function buildThermalComfortFigure(
       plot_bgcolor: '#ffffff',
       font: { family: fontFamily, size: fontSize, color: '#000000' },
       title: {
-        text: '<b>T–RH Diagram</b> — reference zones (editable defaults) and 12 g/kg limit',
+        text: '<b>T–RH Diagram</b> — winter and summer reference zones',
         font: { family: fontFamily, size: fontSize + 2, color: '#000000' },
         x: 0.02,
         xanchor: 'left'
       },
       legend: { orientation: 'h', x: 0, y: 1.09, font: { size: Math.max(9, fontSize - 1), color: '#000000' } },
       xaxis: {
-        title: { text: 'Indoor Operative Temperature [°C]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
-        range: [16, 32],
+        title: { text: 'Indoor operative temperature [°C]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
+        range: spanRange(allT, 16, 32),
         showline: true,
+      zeroline: false,
         linecolor: '#000000',
         linewidth: 1.4,
         gridcolor: '#e2e8f0',
@@ -619,9 +686,10 @@ export function buildThermalComfortFigure(
         tickfont: { family: 'JetBrains Mono, monospace', color: '#000000' }
       },
       yaxis: {
-        title: { text: 'Relative Humidity RH [%]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
-        range: [15, 95],
+        title: { text: 'Relative humidity [%]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
+        range: spanRange(allRh, 15, 95).map(v => Math.max(0, Math.min(100, v))),
         showline: true,
+      zeroline: false,
         linecolor: '#000000',
         linewidth: 1.4,
         gridcolor: '#e2e8f0',
@@ -630,6 +698,7 @@ export function buildThermalComfortFigure(
       }
     };
 
+    layout.annotations = outsideNote(allT, allRh, layout, fontFamily, fontSize);
     return { traces, layout, kpi };
   }
 
@@ -648,7 +717,7 @@ export function buildThermalComfortFigure(
       x: xDom,
       y: xDom.map(x => calcNeutral(x) + 4.0),
       line: { color: '#94a3b8', width: 1.3, dash: 'dot' },
-      name: 'Cat. III Limit (+4 / -5 °C)'
+      name: 'Cat. III limit (+4/−5 °C)'
     });
     traces.push({
       type: 'scatter',
@@ -664,7 +733,7 @@ export function buildThermalComfortFigure(
       x: xDom,
       y: xDom.map(x => calcNeutral(x) + 3.0),
       line: { color: '#0284c7', width: 1.6, dash: 'dash' },
-      name: 'Cat. II Limit (+3 / -4 °C)'
+      name: 'Cat. II limit (+3/−4 °C)'
     });
     traces.push({
       type: 'scatter',
@@ -680,7 +749,7 @@ export function buildThermalComfortFigure(
       x: xDom,
       y: xDom.map(x => calcNeutral(x) + 2.0),
       line: { color: '#059669', width: 2.1, dash: 'solid' },
-      name: 'Cat. I Limit (+2 / -3 °C)'
+      name: 'Cat. I limit (+2/−3 °C)'
     });
     traces.push({
       type: 'scatter',
@@ -733,7 +802,7 @@ export function buildThermalComfortFigure(
     x: xDom,
     y: xDom.map(x => calcNeutral(x)),
     line: { color: '#000000', width: 1.5, dash: 'dashdot' },
-    name: isEN ? 'T_opt = 0.33·T_rm + 18.8°C' : 'T_comf = 0.31·T_rm + 17.8°C'
+    name: isEN ? 'Optimum: 0.33·T<sub>rm</sub> + 18.8 °C' : 'Optimum: 0.31·T<sub>rm</sub> + 17.8 °C'
   });
 
   // Process experimental data points
@@ -840,13 +909,14 @@ export function buildThermalComfortFigure(
     }
   }
 
+  const dot = markerStyle(cat1X.length + cat2X.length + outX.length + naX.length);
   traces.push({
     type: 'scatter',
     mode: 'markers',
     x: cat1X,
     y: cat1Y,
-    marker: { color: '#059669', size: 6.5, opacity: 0.82 },
-    name: isEN ? `Cat. I (${cat1X.length} h)` : `90% Accept. (${cat1X.length} h)`
+    marker: { color: '#059669', ...dot },
+    name: isEN ? `Cat. I (${hrs(cat1X.length)})` : `90% accept. (${hrs(cat1X.length)})`
   });
 
   if (cat2X.length > 0) {
@@ -855,8 +925,8 @@ export function buildThermalComfortFigure(
       mode: 'markers',
       x: cat2X,
       y: cat2Y,
-      marker: { color: '#0284c7', size: 6.5, opacity: 0.82 },
-      name: isEN ? `Cat. II–III (${cat2X.length} h)` : `80% Accept. (${cat2X.length} h)`
+      marker: { color: '#0284c7', ...dot },
+      name: isEN ? `Cat. II–III (${hrs(cat2X.length)})` : `80% accept. (${hrs(cat2X.length)})`
     });
   }
 
@@ -866,8 +936,8 @@ export function buildThermalComfortFigure(
       mode: 'markers',
       x: outX,
       y: outY,
-      marker: { color: '#e11d48', size: 7, symbol: 'diamond', opacity: 0.88 },
-      name: `Discomfort (${outX.length} h)`
+      marker: { color: '#e11d48', symbol: 'diamond', ...dot },
+      name: `Discomfort (${hrs(outX.length)})`
     });
   }
 
@@ -877,8 +947,8 @@ export function buildThermalComfortFigure(
       mode: 'markers',
       x: naX,
       y: naY,
-      marker: { color: '#94a3b8', size: 6, symbol: 'x', opacity: 0.7 },
-      name: `Outside model range T_rm ∉ [${trmMin}, ${trmMax}] °C (${naX.length} h)`
+      marker: { color: '#94a3b8', symbol: 'x', ...dot },
+      name: `T<sub>rm</sub> outside ${trmMin}–${trmMax} °C (${hrs(naX.length)})`
     });
   }
 
@@ -889,6 +959,8 @@ export function buildThermalComfortFigure(
     kpi.overheatPct = (kpi.overheatHours / kpi.totalHours) * 100;
     kpi.undercoolPct = (kpi.undercoolHours / kpi.totalHours) * 100;
   }
+  samplesToHours(kpi, dt);
+  const allTop = [...cat1Y, ...cat2Y, ...outY, ...naY];
 
   // Keep the model domain visible, extend only if out-of-range samples exist
   const xRange = [
@@ -915,12 +987,13 @@ export function buildThermalComfortFigure(
     xaxis: {
       title: {
         text: isEN
-          ? 'Outdoor Running Mean Temperature T_rm [°C]'
-          : 'Prevailing Mean Outdoor Temperature T_pma(out) [°C]',
+          ? 'Outdoor running mean temperature T<sub>rm</sub> [°C]'
+          : 'Prevailing mean outdoor temperature [°C]',
         font: { family: fontFamily, size: fontSize, color: '#000000' }
       },
       range: xRange,
       showline: true,
+      zeroline: false,
       linecolor: '#000000',
       linewidth: 1.4,
       gridcolor: '#e2e8f0',
@@ -928,9 +1001,10 @@ export function buildThermalComfortFigure(
       tickfont: { family: 'JetBrains Mono, monospace', color: '#000000' }
     },
     yaxis: {
-      title: { text: 'Indoor Operative Temperature T_op [°C]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
-      range: [18, 32],
+      title: { text: 'Indoor operative temperature [°C]', font: { family: fontFamily, size: fontSize, color: '#000000' } },
+      range: spanRange(allTop, 18, 32),
       showline: true,
+      zeroline: false,
       linecolor: '#000000',
       linewidth: 1.4,
       gridcolor: '#e2e8f0',
@@ -939,6 +1013,7 @@ export function buildThermalComfortFigure(
     }
   };
 
+  layout.annotations = outsideNote([...cat1X, ...cat2X, ...outX, ...naX], allTop, layout, fontFamily, fontSize);
   return { traces, layout, kpi };
 }
 
@@ -1034,7 +1109,7 @@ export function buildDurationCurveFigure(
       y: [...excY, ...baseLine],
       fill: 'toself',
       fillcolor: 'rgba(225, 29, 72, 0.18)',
-      name: `Exceedance Area (I_exc = ${fmtDec(integral, cfg.decimals)})`,
+      name: `Exceedance dose: ${fmtDec(integral, cfg.decimals)} unit·h`,
       hoverinfo: 'skip'
     });
   }
@@ -1047,7 +1122,7 @@ export function buildDurationCurveFigure(
     x: drawIdx.map(i => xAxisVals[i]),
     y: drawIdx.map(i => vals[i]),
     line: { color: '#000000', width: 2.3 },
-    name: `${cfg.variableCol} (Duration Curve)`
+    name: cfg.variableCol
   });
 
   // Optional Secondary Comparison Duration Curve
@@ -1070,12 +1145,17 @@ export function buildDurationCurveFigure(
       x: strideIndices(cmpVals.length, 4000).map(i => cmpX[i]),
       y: strideIndices(cmpVals.length, 4000).map(i => cmpVals[i]),
       line: { color: '#059669', width: 2.0, dash: 'dash' },
-      name: `${cfg.compareCol} (Comparison)`
+      name: cfg.compareCol
     });
   }
 
   const shapes: any[] = [];
   const annotations: any[] = [];
+  // With two close thresholds the lower one is labelled below its line and the upper one above, so that
+  // close thresholds do not cover each other.
+  const lowerIs1 = cfg.threshold1 === null || cfg.threshold2 === null || cfg.threshold1 <= cfg.threshold2;
+  const both = cfg.threshold1 !== null && cfg.threshold2 !== null &&
+    (Math.abs(cfg.threshold1 - cfg.threshold2) / (peakVal - (vals[n - 1] ?? 0) || 1)) * heightPx * 0.6 < fontSize * 1.6;
   const xMax = xAxisVals.length > 0 ? xAxisVals[xAxisVals.length - 1] : 100;
 
   if (cfg.threshold1 !== null && Number.isFinite(cfg.threshold1)) {
@@ -1091,8 +1171,8 @@ export function buildDurationCurveFigure(
       x: xMax * 0.98,
       y: cfg.threshold1,
       xanchor: 'right',
-      yanchor: 'bottom',
-      text: `<b>Threshold 1: ${cfg.threshold1} (${kpi.exc1Hours.toFixed(1)} h | ${kpi.exc1Pct.toFixed(1)}%)</b>`,
+      yanchor: both && lowerIs1 ? 'top' : 'bottom',
+      text: `<b>&gt; ${cfg.threshold1}: ${fmtHours(kpi.exc1Hours)} h (${kpi.exc1Pct.toFixed(1)}%)</b>`,
       showarrow: false,
       font: { family: 'JetBrains Mono, monospace', size: Math.max(9, fontSize - 1), color: '#b45309' },
       bgcolor: 'rgba(255,255,255,0.88)'
@@ -1112,8 +1192,8 @@ export function buildDurationCurveFigure(
       x: xMax * 0.98,
       y: cfg.threshold2,
       xanchor: 'right',
-      yanchor: 'bottom',
-      text: `<b>Critical 2: ${cfg.threshold2} (${kpi.exc2Hours.toFixed(1)} h | ${kpi.exc2Pct.toFixed(1)}%)</b>`,
+      yanchor: both && !lowerIs1 ? 'top' : 'bottom',
+      text: `<b>&gt; ${cfg.threshold2}: ${fmtHours(kpi.exc2Hours)} h (${kpi.exc2Pct.toFixed(1)}%)</b>`,
       showarrow: false,
       font: { family: 'JetBrains Mono, monospace', size: Math.max(9, fontSize - 1), color: '#e11d48' },
       bgcolor: 'rgba(255,255,255,0.88)'
@@ -1128,7 +1208,7 @@ export function buildDurationCurveFigure(
     plot_bgcolor: '#ffffff',
     font: { family: fontFamily, size: fontSize, color: '#000000' },
     title: {
-      text: `<b>Duration & Threshold Exceedance Curve</b> — ${cfg.variableCol}`,
+      text: `<b>Duration Curve</b> — ${cfg.variableCol}`,
       font: { family: fontFamily, size: fontSize + 2, color: '#000000' },
       x: 0.02,
       xanchor: 'left'
@@ -1138,7 +1218,7 @@ export function buildDurationCurveFigure(
     annotations,
     xaxis: {
       title: {
-        text: cfg.xMode === 'pct' ? 'Cumulative Duration [% of Monitored Time]' : 'Cumulative Duration [Hours]',
+        text: cfg.xMode === 'pct' ? 'Cumulative duration [% of monitored time]' : 'Cumulative duration [h]',
         font: { family: fontFamily, size: fontSize, color: '#000000' }
       },
       showline: true,
@@ -1333,7 +1413,6 @@ export function buildCalibrationFigure(
   const mVals: number[] = [];
   const sVals: number[] = [];
   const residuals: number[] = [];
-  const rawTs: string[] = [];
 
   const tsMs: number[] = [];
   if (mIdx !== -1 && sIdx !== -1) {
@@ -1348,7 +1427,6 @@ export function buildCalibrationFigure(
       if (Number.isFinite(mv) && Number.isFinite(sv)) {
         const ts = tsText(idx);
         xLabels.push(ts || String(idx + 1));
-        rawTs.push(ts);
         tsMs.push(tc[idx]);
         mVals.push(mv);
         sVals.push(sv);
@@ -1388,39 +1466,23 @@ export function buildCalibrationFigure(
   const isPass = cfg.standard === 'monthly' ? metrics.monthlyPass : metrics.hourlyPass;
   const tickFmt = tickFmtFromDec(cfg.decimals);
   const traces: any[] = [];
-  const annotations: any[] = [];
-
+  // The indices are a second title line: a box inside the plot covered the data.
+  let metricsLine = '';
   if (cfg.showBoxOnChart && metrics.n >= 2) {
-    const passText = !criteriaApply
-      ? 'Calibration indices (G14 criteria not applied: not energy data)'
-      : isPass ? '✓ ASHRAE G14 PASS' : '⚠ OUT OF TOLERANCE';
-    const periodText = `${metrics.periods} ${cfg.standard === 'monthly' ? 'months' : 'hours'}`;
-    annotations.push({
-      xref: 'paper',
-      yref: 'paper',
-      x: 0.98,
-      y: 0.97,
-      xanchor: 'right',
-      yanchor: 'top',
-      align: 'left',
-      text: `<b>${passText}${criteriaApply ? ` (${cfg.standard.toUpperCase()})` : ''}</b><br>` +
-            `NMBE: ${metrics.nmbePct >= 0 ? '+' : ''}${metrics.nmbePct.toFixed(2)}%<br>` +
-            `CV(RMSE): ${metrics.cvRmsePct.toFixed(2)}%<br>` +
-            `R²: ${metrics.rSquared.toFixed(4)} | RMSE: ${metrics.rmse.toFixed(2)}<br>` +
-            `n = ${periodText}`,
-      showarrow: false,
-      font: { family: 'JetBrains Mono, monospace', size: Math.max(9, fontSize - 1), color: '#000000' },
-      bgcolor: 'rgba(255, 255, 255, 0.94)',
-      bordercolor: isPass ? '#059669' : '#e11d48',
-      borderwidth: 1.5,
-      borderpad: 6
-    });
+    const verdict = !criteriaApply
+      ? ''
+      : ` · <span style="color:${isPass ? '#047857' : '#be123c'}"><b>G14 ${cfg.standard}: ${isPass ? 'pass' : 'fail'}</b></span>`;
+    metricsLine = `<br><span style="font-size:${Math.max(6, fontSize - 1)}px">NMBE ${metrics.nmbePct >= 0 ? '+' : ''}${metrics.nmbePct.toFixed(2)}% · ` +
+      `CV(RMSE) ${metrics.cvRmsePct.toFixed(2)}% · R² ${metrics.rSquared.toFixed(3)} · RMSE ${metrics.rmse.toFixed(2)} · ` +
+      `n = ${metrics.periods} ${cfg.standard === 'monthly' ? 'months' : 'h'}${verdict}</span>`;
   }
 
   if (cfg.viewMode === 'parity') {
     const allV = [...mVals, ...sVals];
-    const minV = allV.length > 0 ? arrMin(allV) * 0.95 : 0;
-    const maxV = allV.length > 0 ? arrMax(allV) * 1.05 : 100;
+    // Margin of 4 % of the span (works for negative values too).
+    const lo = allV.length > 0 ? arrMin(allV) : 0, hi = allV.length > 0 ? arrMax(allV) : 100;
+    const pad = (hi - lo || Math.abs(hi) || 1) * 0.04;
+    const minV = lo - pad, maxV = hi + pad;
 
     // 1:1 Identity Line and ±10% Error Cone
     traces.push({
@@ -1429,7 +1491,7 @@ export function buildCalibrationFigure(
       x: [minV, maxV],
       y: [minV, maxV],
       line: { color: '#000000', width: 1.8, dash: 'dash' },
-      name: '1:1 Perfect Identity (y = ŷ)'
+      name: '1:1'
     });
     traces.push({
       type: 'scatter',
@@ -1437,7 +1499,7 @@ export function buildCalibrationFigure(
       x: [minV, maxV],
       y: [minV * 1.1, maxV * 1.1],
       line: { color: '#94a3b8', width: 1.2, dash: 'dot' },
-      name: '+10% Error Bound'
+      name: '±10%'
     });
     traces.push({
       type: 'scatter',
@@ -1445,7 +1507,7 @@ export function buildCalibrationFigure(
       x: [minV, maxV],
       y: [minV * 0.9, maxV * 0.9],
       line: { color: '#94a3b8', width: 1.2, dash: 'dot' },
-      name: '-10% Error Bound'
+      showlegend: false
     });
 
     traces.push({
@@ -1453,8 +1515,8 @@ export function buildCalibrationFigure(
       mode: 'markers',
       x: mVals,
       y: sVals,
-      marker: { color: '#059669', size: 7, opacity: 0.8, line: { color: '#000000', width: 0.5 } },
-      name: `Pairs (N = ${metrics.n})`
+      marker: { color: '#059669', ...markerStyle(mVals.length) },
+      name: `Samples (N = ${mVals.length.toLocaleString('en')})`
     });
 
     const layout: any = {
@@ -1465,14 +1527,12 @@ export function buildCalibrationFigure(
       plot_bgcolor: '#ffffff',
       font: { family: fontFamily, size: fontSize, color: '#000000' },
       title: {
-        text: `<b>1:1 Parity & Error Cone Validation</b> — ${cfg.measuredCol} vs ${cfg.simulatedCol}`,
+        text: `<b>Parity Plot</b> — ${cfg.measuredCol} vs ${cfg.simulatedCol}${metricsLine}`,
         font: { family: fontFamily, size: fontSize + 2, color: '#000000' },
         x: 0.02,
         xanchor: 'left'
       },
-      legend: { orientation: 'h', x: 0, y: 1.1, font: { size: Math.max(9, fontSize - 1), color: '#000000' } },
-      annotations,
-      xaxis: {
+            xaxis: {
         title: { text: `Measured: ${cfg.measuredCol}`, font: { family: fontFamily, size: fontSize, color: '#000000' } },
         range: [minV, maxV],
         tickformat: tickFmt,
@@ -1484,7 +1544,7 @@ export function buildCalibrationFigure(
         tickfont: { family: 'JetBrains Mono, monospace', color: '#000000' }
       },
       yaxis: {
-        title: { text: `Simulated / Predicted: ${cfg.simulatedCol}`, font: { family: fontFamily, size: fontSize, color: '#000000' } },
+        title: { text: `Simulated: ${cfg.simulatedCol}`, font: { family: fontFamily, size: fontSize, color: '#000000' } },
         range: [minV, maxV],
         tickformat: tickFmt,
         showline: true,
@@ -1500,26 +1560,40 @@ export function buildCalibrationFigure(
   }
 
   // Default: 2-Row Time-Series Overlay + Residual Error Panel
+  // A line must not join the two sides of a gap in the data: an empty point breaks it.
+  const step = inferSamplingStep(rows, tsIdx).stepHours;
+  const gapMs = step ? step * 3 * 3_600_000 : Infinity;
+  const lineX: string[] = [], lineM: (number | null)[] = [], lineS: (number | null)[] = [];
+  for (let i = 0; i < xLabels.length; i++) {
+    if (i > 0 && tsMs[i] - tsMs[i - 1] > gapMs) {
+      lineX.push(xLabels[i - 1]);
+      lineM.push(null);
+      lineS.push(null);
+    }
+    lineX.push(xLabels[i]);
+    lineM.push(mVals[i]);
+    lineS.push(sVals[i]);
+  }
   traces.push({
     type: 'scatter',
     mode: 'lines',
-    x: xLabels,
-    y: mVals,
+    x: lineX,
+    y: lineM,
     xaxis: 'x',
     yaxis: 'y',
-    line: { color: '#000000', width: 2.1 },
-    name: `Measured (${cfg.measuredCol})`
+    line: { color: '#000000', width: 1.6 },
+    name: 'Measured'
   });
 
   traces.push({
     type: 'scatter',
     mode: 'lines',
-    x: xLabels,
-    y: sVals,
+    x: lineX,
+    y: lineS,
     xaxis: 'x',
     yaxis: 'y',
-    line: { color: '#059669', width: 1.9, dash: 'dash' },
-    name: `Simulated (${cfg.simulatedCol})`
+    line: { color: '#059669', width: 1.5, dash: 'dash' },
+    name: 'Simulated'
   });
 
   if (residuals.length > 20_000) {
@@ -1533,7 +1607,8 @@ export function buildCalibrationFigure(
       xaxis: 'x2',
       yaxis: 'y2',
       line: { color: 'rgba(2, 132, 199, 0.85)', width: 0.8 },
-      name: 'Residual (y_i - ŷ_i)'
+      name: 'Residual (measured − simulated)',
+      showlegend: false
     });
   } else {
     traces.push({
@@ -1545,7 +1620,8 @@ export function buildCalibrationFigure(
       marker: {
         color: residuals.map(e => (e >= 0 ? 'rgba(2, 132, 199, 0.7)' : 'rgba(225, 29, 72, 0.7)'))
       },
-      name: 'Residual (y_i - ŷ_i)'
+      name: 'Residual (measured − simulated)',
+      showlegend: false
     });
   }
 
@@ -1557,14 +1633,12 @@ export function buildCalibrationFigure(
     plot_bgcolor: '#ffffff',
     font: { family: fontFamily, size: fontSize, color: '#000000' },
     title: {
-      text: `<b>Model Calibration (ASHRAE Guideline 14)</b> — ${cfg.measuredCol} vs ${cfg.simulatedCol}`,
+      text: `<b>Model Calibration</b> — ${cfg.measuredCol} vs ${cfg.simulatedCol}${metricsLine}`,
       font: { family: fontFamily, size: fontSize + 2, color: '#000000' },
       x: 0.02,
       xanchor: 'left'
     },
-    legend: { orientation: 'h', x: 0, y: 1.11, font: { size: Math.max(9, fontSize - 1), color: '#000000' } },
-    annotations,
-    xaxis: {
+        xaxis: {
       domain: [0, 1],
       anchor: 'y',
       showticklabels: false,
@@ -1599,7 +1673,7 @@ export function buildCalibrationFigure(
     yaxis2: {
       domain: [0, 0.25],
       anchor: 'x2',
-      title: { text: 'Error [y - ŷ]', font: { family: fontFamily, size: Math.max(9, fontSize - 1), color: '#000000' } },
+      title: { text: 'Residual', font: { family: fontFamily, size: Math.max(9, fontSize - 1), color: '#000000' } },
       tickformat: tickFmt,
       zeroline: true,
       zerolinecolor: '#000000',
@@ -1728,6 +1802,22 @@ export function computeVariableStats(
   return results;
 }
 
+/** Escapes a plain text for LaTeX (names of variables, units). */
+export function escapeLatex(text: string): string {
+  return text
+    .replace(/\\/g, '\u0000')
+    .replace(/([&%$#_{}])/g, '\\$1')
+    .replace(/~/g, '\\textasciitilde{}')
+    .replace(/\^/g, '\\textasciicircum{}')
+    .replace(/\u0000/g, '\\textbackslash{}')
+    .replace(/°/g, '$^\\circ$')
+    .replace(/[µμ]/g, '$\\mu$')
+    .replace(/²/g, '$^2$')
+    .replace(/³/g, '$^3$')
+    .replace(/₂/g, '$_2$')
+    .replace(/·/g, '$\\cdot$');
+}
+
 export function generatePublicationTableCode(
   statRows: VariableStatRow[],
   cfg: EditorialSuiteState
@@ -1738,7 +1828,8 @@ export function generatePublicationTableCode(
     const lines: string[] = [
       '\\begin{table}[htbp]',
       '  \\centering',
-      `  \\caption{${cfg.caption || 'Descriptive statistics and threshold exceedance summary.'}}`,
+      // The caption may contain LaTeX commands: only a bare % (which would comment out the line) is escaped.
+      `  \\caption{${(cfg.caption || 'Descriptive statistics and threshold exceedance summary.').replace(/(?<!\\)%/g, '\\%')}}`,
       `  \\label{${cfg.latexLabel || 'tab:ieq_summary'}}`,
       '  \\begin{tabular}{llrrrrrrrr}',
       '    \\toprule',
@@ -1747,12 +1838,12 @@ export function generatePublicationTableCode(
     ];
 
     for (const r of statRows) {
-      const cleanName = r.variable.replace(/_/g, '\\_');
+      const cleanName = escapeLatex(r.variable);
       const excStr = r.threshold !== null && Number.isFinite(r.threshold)
         ? `${r.excHours.toFixed(1)} h ($>${r.threshold}$, ${r.excPct.toFixed(1)}\\%)`
-        : '—';
+        : '---';
       lines.push(
-        `    ${cleanName} & ${r.unit} & ${fmtDec(r.mean, d)} & ${fmtDec(r.std, d)} & ${fmtDec(r.min, d)} & ${fmtDec(r.p5, d)} & ${fmtDec(r.median, d)} & ${fmtDec(r.p95, d)} & ${fmtDec(r.max, d)} & ${excStr} \\\\`
+        `    ${cleanName} & ${escapeLatex(r.unit)} & ${fmtDec(r.mean, d)} & ${fmtDec(r.std, d)} & ${fmtDec(r.min, d)} & ${fmtDec(r.p5, d)} & ${fmtDec(r.median, d)} & ${fmtDec(r.p95, d)} & ${fmtDec(r.max, d)} & ${excStr} \\\\`
       );
     }
 
@@ -1892,143 +1983,172 @@ export function buildCompositePlateFigure(
   fontSize: number,
   gridFrame: GridFrameConfig,
   physics?: PhysicsSlotConfigs
-): { traces: any[]; layout: any; widthPx: number; heightPx: number } {
-  const mmToPxPreview = 3.78; // 96 DPI screen preview scaling (export uses 300/600 DPI scale factor)
+): { traces: any[]; layout: any; layoutFor: (m: FigureMeasure | null) => any; widthPx: number; heightPx: number } {
   const dims = plateDimensionsMm(cfg);
-  const widthMm = dims.widthMm;
-  const g = { r: dims.rows, c: dims.cols, hMm: dims.heightMm };
-  const count = g.r * g.c;
+  const gRows = dims.rows, gCols = dims.cols;
+  const count = gRows * gCols;
+  // Physical size (96 px/in), as in every other figure: the preview is what is exported.
+  const widthPx = Math.round((dims.widthMm / 25.4) * 96);
+  const heightPx = Math.round((dims.heightMm / 25.4) * 96);
 
-  const widthPx = Math.round(widthMm * mmToPxPreview * 1.35);
-  const heightPx = Math.round(g.hMm * mmToPxPreview * 1.35);
-
-  const tsIdx = Math.max(0, columns.indexOf(tsCol));
   const nPlate = nRowsOf(rows);
-  const tsTextPlate = textGetter(rows, tsIdx);
-  const xVals = Array.from({ length: nPlate }, (_, i) => tsTextPlate(i) || String(i + 1));
+  const tsTextPlate = textGetter(rows, Math.max(0, columns.indexOf(tsCol)));
+  const time = timeAxis(rows, columns.indexOf(tsCol));
+  const rowAt = time?.order ? (k: number) => time.order![k] : (k: number) => k;
+  const nDrawn = time?.order?.length ?? nPlate;
+  let xVals: string[] | null = null;
+  const palette = ['#000000', '#059669', '#0284c7', '#d97706'];
+  const ref = (letter: 'x' | 'y', i: number) => `${letter}${i === 0 ? '' : i + 1}`;
+  const key = (letter: 'x' | 'y', i: number) => `${letter}axis${i === 0 ? '' : i + 1}`;
 
   const traces: any[] = [];
-  const annotations: any[] = [];
-  const shapes: any[] = [];
-  const layout: any = {
-    width: widthPx,
-    height: heightPx,
-    margin: { l: 60, r: 25, t: 38, b: 48 },
-    paper_bgcolor: '#ffffff',
-    plot_bgcolor: '#ffffff',
-    font: { family: fontFamily, size: fontSize, color: '#000000' },
-    showlegend: false
-  };
-
-  const palette = ['#000000', '#059669', '#0284c7', '#d97706'];
-  const hGap = g.c > 1 ? 0.10 : 0;
-  const vGap = g.r > 1 ? 0.12 : 0;
-  const cellW = (1.0 - hGap * (g.c - 1)) / g.c;
-  const cellH = (1.0 - vGap * (g.r - 1)) / g.r;
+  const panels: { label: string; embedded: ReturnType<typeof embedFigureInCell> | null; barTrace: any | null }[] = [];
 
   for (let idx = 0; idx < count; idx++) {
-    const rowIdx = Math.floor(idx / g.c);
-    const colIdx = idx % g.c;
-    const x0 = colIdx * (cellW + hGap);
-    let x1 = x0 + cellW;
-    const y1 = 1.0 - rowIdx * (cellH + vGap);
-    const y0 = y1 - cellH;
-
-    const axNum = idx === 0 ? '' : String(idx + 1);
-    const xKey = `xaxis${axNum}`;
-    const yKey = `yaxis${axNum}`;
-    const xRef = idx === 0 ? 'x' : `x${idx + 1}`;
-    const yRef = idx === 0 ? 'y' : `y${idx + 1}`;
-
-    let slotCol = cfg.plateSlots[idx] || columns[Math.min(columns.length - 1, idx + 1)] || columns[0] || '';
-    let embedded: ReturnType<typeof embedFigureInCell> | null = null;
-
-    if (slotCol.startsWith('physics:') && physics) {
+    const slot = cfg.plateSlots[idx] || columns[Math.min(columns.length - 1, idx + 1)] || columns[0] || '';
+    if (slot.startsWith('physics:') && physics) {
       // Building-physics figure in this cell, built with the current Tab-5 settings.
-      const kind = slotCol.slice('physics:'.length);
-      const w = 600, h = 400;
+      const kind = slot.slice('physics:'.length);
+      const w = widthPx / gCols, h = heightPx / gRows;
       let fig: { traces: any[]; layout: any } | null = null;
       if (kind === 'carpet') fig = buildCarpetPlotFigure(columns, rows, tsCol, physics.carpet, fontFamily, fontSize, w, h);
       else if (kind === 'comfort') fig = buildThermalComfortFigure(columns, rows, tsCol, physics.comfort, fontFamily, fontSize, w, h);
       else if (kind === 'duration') fig = buildDurationCurveFigure(columns, rows, physics.duration, fontFamily, fontSize, w, h, tsCol);
       else if (kind === 'calibration') fig = buildCalibrationFigure(columns, rows, tsCol, { ...physics.calibration, viewMode: 'parity', showBoxOnChart: false }, fontFamily, fontSize, w, h);
       if (fig) {
-        // Leave room inside the cell for a colour bar so it does not overlap the next panel.
-        if (fig.traces.some(t => t.showscale || t.colorbar)) x1 = x1 - 0.085 * (g.c > 1 ? 1 : 0.5);
-        embedded = embedFigureInCell(fig, xRef, yRef, [x0, x1], [y0, y1]);
+        const embedded = embedFigureInCell(fig, ref('x', idx), ref('y', idx), [0, 1], [0, 1]);
         traces.push(...embedded.traces);
-        shapes.push(...embedded.shapes);
-        annotations.push(...embedded.annotations);
+        const bar = embedded.traces.find(t => t.colorbar);
         const labels: Record<string, string> = { carpet: 'Carpet plot', comfort: 'Adaptive comfort', duration: 'Duration curve', calibration: 'Calibration (parity)' };
-        slotCol = labels[kind] || kind;
+        if (kind === 'comfort' && physics.comfort.normMode === 'psychro') labels.comfort = 'T–RH diagram';
+        panels.push({ label: labels[kind] || kind, embedded, barTrace: bar ? { ...bar } : null });
+        continue;
       }
-    } else {
-      const cPos = columns.indexOf(slotCol);
-      const yGet = numGetter(rows, cPos);
-      const yVals = cPos !== -1 ? Array.from({ length: nPlate }, (_, i) => {
-        const v = yGet(i);
-        return Number.isFinite(v) ? v : null;
-      }) : [];
-
-      traces.push({
-        type: 'scatter',
-        mode: 'lines',
-        x: xVals,
-        y: yVals,
-        xaxis: xRef,
-        yaxis: yRef,
-        line: { color: palette[idx % palette.length], width: 1.8 },
-        name: slotCol
-      });
     }
-
-    layout[xKey] = {
-      ...(embedded ? embedded.xaxis : {}),
-      domain: [x0, x1],
-      anchor: yRef,
-      showline: gridFrame.frameMode !== 'none',
-      mirror: gridFrame.frameMode === 'box' ? true : (gridFrame.frameMode === 'ticks' ? 'ticks' : false),
-      linecolor: '#000000',
-      linewidth: 1.3,
-      showgrid: gridFrame.showXGrid,
-      gridcolor: gridFrame.majorGridColor,
-      ticks: gridFrame.tickDir === 'none' ? '' : gridFrame.tickDir,
-      tickfont: { family: 'JetBrains Mono, monospace', size: Math.max(8, fontSize - 2), color: '#000000' }
-    };
-
-    const yTitleText = embedded && embedded.yaxis.title
-      ? (typeof embedded.yaxis.title === 'string' ? embedded.yaxis.title : embedded.yaxis.title.text)
-      : slotCol;
-    layout[yKey] = {
-      ...(embedded ? embedded.yaxis : {}),
-      domain: [y0, y1],
-      anchor: xRef,
-      title: { text: yTitleText, font: { family: fontFamily, size: Math.max(9, fontSize - 1), color: '#000000' } },
-      showline: gridFrame.frameMode !== 'none',
-      mirror: gridFrame.frameMode === 'box' ? true : (gridFrame.frameMode === 'ticks' ? 'ticks' : false),
-      linecolor: '#000000',
-      linewidth: 1.3,
-      showgrid: gridFrame.showYGrid,
-      gridcolor: gridFrame.majorGridColor,
-      ticks: gridFrame.tickDir === 'none' ? '' : gridFrame.tickDir,
-      tickfont: { family: 'JetBrains Mono, monospace', size: Math.max(8, fontSize - 2), color: '#000000' }
-    };
-
-    // Outside academic lettering (a), (b), (c)...
-    annotations.push({
-      xref: 'paper',
-      yref: 'paper',
-      x: x0,
-      y: y1 + 0.015,
-      xanchor: 'left',
-      yanchor: 'bottom',
-      text: `<b>(${String.fromCharCode(97 + idx)}) ${slotCol}</b>`,
-      showarrow: false,
-      font: { family: fontFamily, size: fontSize, color: '#000000' }
+    xVals ??= Array.from({ length: nDrawn }, (_, k) => (time ? time.text[rowAt(k)] : tsTextPlate(k)) || String(k + 1));
+    const cPos = columns.indexOf(slot);
+    const yGet = numGetter(rows, cPos);
+    traces.push({
+      type: 'scatter',
+      // Records in no time order (one row per building, say) are points, not a line.
+      mode: time?.order ? 'markers' : 'lines',
+      marker: { size: 3, color: palette[idx % palette.length] },
+      x: xVals,
+      y: cPos !== -1 ? Array.from({ length: nDrawn }, (_, k) => {
+        const v = yGet(rowAt(k));
+        return Number.isFinite(v) ? v : null;
+      }) : [],
+      xaxis: ref('x', idx),
+      yaxis: ref('y', idx),
+      line: { color: palette[idx % palette.length], width: 1.5 },
+      name: slot
     });
+    panels.push({ label: slot, embedded: null, barTrace: null });
   }
 
-  layout.annotations = annotations;
-  layout.shapes = shapes;
-  return { traces, layout, widthPx, heightPx };
+  const small = Math.max(6, fontSize - 1);
+  const tickfont = { family: 'JetBrains Mono, monospace', size: Math.max(6, fontSize - 2), color: '#000000' };
+  const layoutFor = (m: FigureMeasure | null): any => {
+    const cell = (i: number) => ({ r: Math.floor(i / gCols), c: i % gCols });
+    const maxOver = (f: (i: number) => number, keep: (i: number) => boolean) => {
+      let v = 0;
+      for (let i = 0; i < count; i++) if (keep(i)) v = Math.max(v, f(i));
+      return v;
+    };
+    const est = estimateAxisWidth(fontSize);
+    const leftOf = (i: number) => m?.axes[key('y', i)]?.left ?? est;
+    const bottomOf = (i: number) => Math.max(m?.axes[key('x', i)]?.bottom ?? estimateAxisHeight(fontSize), fontSize * 1.8);
+    const barW = (i: number) => (panels[i].barTrace ? 18 + small * 5 : 0);
+    const letterH = fontSize * 1.35 + 5;
+
+    const left = maxOver(leftOf, i => cell(i).c === 0) + EDGE;
+    const right = Math.max(fontSize * 1.6, maxOver(barW, i => cell(i).c === gCols - 1) + EDGE);
+    const hGap = maxOver(leftOf, i => cell(i).c > 0) + maxOver(barW, i => cell(i).c < gCols - 1) + 12;
+    const top = letterH + EDGE;
+    const bottom = maxOver(bottomOf, i => cell(i).r === gRows - 1) + EDGE;
+    const vGap = maxOver(bottomOf, i => cell(i).r < gRows - 1) + letterH + 6;
+    const plotW = Math.max(40, widthPx - left - right), plotH = Math.max(40, heightPx - top - bottom);
+    const xDom = gridDomains(gCols, plotW, hGap);
+    const yDom = gridDomains(gRows, plotH, vGap).reverse();
+    const panelW = (xDom[0][1] - xDom[0][0]) * plotW, panelH = (yDom[0][1] - yDom[0][0]) * plotH;
+
+    const annotations: any[] = [];
+    const shapes: any[] = [];
+    const layout: any = {
+      width: widthPx,
+      height: heightPx,
+      margin: { l: Math.ceil(left), r: Math.ceil(right), t: Math.ceil(top), b: Math.ceil(bottom), pad: 0 },
+      paper_bgcolor: '#ffffff',
+      plot_bgcolor: '#ffffff',
+      font: { family: fontFamily, size: fontSize, color: '#000000' },
+      showlegend: false
+    };
+    const frame = {
+      showline: gridFrame.frameMode !== 'none',
+      mirror: gridFrame.frameMode === 'box' ? true : (gridFrame.frameMode === 'ticks' ? 'ticks' : false),
+      linecolor: '#000000',
+      linewidth: 1.3,
+      gridcolor: gridFrame.majorGridColor,
+      ticks: gridFrame.tickDir === 'none' ? '' : gridFrame.tickDir,
+      tickfont
+    };
+    panels.forEach((p, idx) => {
+      const { r, c } = cell(idx);
+      const [x0, x1] = xDom[c], [y0, y1] = yDom[r];
+      const titleOf = (ax: any) => (typeof ax?.title === 'string' ? ax.title : ax?.title?.text) ?? '';
+      const xTitle = p.embedded ? wrapText(titleOf(p.embedded.xaxis), panelW + fontSize * 2, small) : '';
+      layout[key('x', idx)] = {
+        ...(p.embedded ? p.embedded.xaxis : {}),
+        ...frame,
+        domain: [x0, x1],
+        anchor: ref('y', idx),
+        title: { text: xTitle, font: { family: fontFamily, size: small, color: '#000000' }, standoff: 6 },
+        tickangle: 0,
+        nticks: Math.max(2, Math.round(panelW / (fontSize * 6))),
+        showgrid: gridFrame.showXGrid
+      };
+      layout[key('y', idx)] = {
+        ...(p.embedded ? p.embedded.yaxis : {}),
+        ...frame,
+        domain: [y0, y1],
+        anchor: ref('x', idx),
+        title: { text: wrapText(p.embedded ? titleOf(p.embedded.yaxis) : p.label, panelH + fontSize, small), font: { family: fontFamily, size: small, color: '#000000' }, standoff: 6 },
+        showgrid: gridFrame.showYGrid
+      };
+      if (p.embedded) {
+        shapes.push(...p.embedded.shapes);
+        annotations.push(...p.embedded.annotations);
+      }
+      if (p.barTrace) {
+        // The colour bar sits in the space reserved on the right of its panel.
+        layout.coloraxis = {
+          cmin: p.barTrace.zmin, cmax: p.barTrace.zmax, colorscale: p.barTrace.colorscale,
+          colorbar: {
+            ...p.barTrace.colorbar,
+            title: { ...p.barTrace.colorbar.title, font: { family: fontFamily, size: small, color: '#000000' } },
+            tickfont, thickness: 10, outlinewidth: 0,
+            x: x1 + 5 / plotW, xanchor: 'left', xpad: 0, ypad: 0, y: (y0 + y1) / 2, yanchor: 'middle', len: y1 - y0
+          }
+        };
+      }
+      // Panel letter and name above the frame.
+      annotations.push({
+        xref: 'paper', yref: 'paper', x: x0, y: y1, xanchor: 'left', yanchor: 'bottom', yshift: 2,
+        text: `<b>(${String.fromCharCode(97 + idx)}) ${p.label}</b>`,
+        showarrow: false, borderpad: 0,
+        font: { family: fontFamily, size: fontSize, color: '#000000' }
+      });
+    });
+    layout.annotations = annotations;
+    layout.shapes = shapes;
+    return layout;
+  };
+  // Every carpet plot of the plate shows the same variable and settings: one shared colour axis.
+  traces.forEach(t => {
+    if (t.colorbar) {
+      t.coloraxis = 'coloraxis';
+      delete t.colorbar;
+    }
+  });
+  return { traces, layout: layoutFor(null), layoutFor, widthPx, heightPx };
 }

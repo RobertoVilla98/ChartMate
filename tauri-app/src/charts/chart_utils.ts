@@ -1,23 +1,9 @@
+import { parseNumericText } from '../data/table';
 import { state } from '../core/state';
 import type { AxisScaleConfig } from '../core/types';
 
-export function parseNumericValue(rawVal: any): number | null {
-  let valStr = String(rawVal ?? '').trim();
-  if (valStr === '' || valStr === 'null' || valStr === 'nan' || valStr === 'None') return null;
-
-  if (valStr.includes(',') && valStr.includes('.')) {
-    if (valStr.indexOf('.') < valStr.indexOf(',')) {
-      valStr = valStr.replace(/\./g, '').replace(',', '.');
-    } else {
-      valStr = valStr.replace(/,/g, '');
-    }
-  } else if (valStr.includes(',')) {
-    valStr = valStr.replace(',', '.');
-  }
-
-  const num = parseFloat(valStr);
-  return isNaN(num) ? null : num;
-}
+/** Number in a text cell; null when the cell is not a number (dates and times included). */
+export const parseNumericValue = (raw: any): number | null => parseNumericText(raw);
 
 export function parseGeoCoordinate(rawVal: any, format: 'decimal_degrees' | 'dms'): number | null {
   if (rawVal === null || rawVal === undefined) return null;
@@ -80,17 +66,29 @@ export function buildAxisStyle(
     tickfont: { family: 'JetBrains Mono, monospace', size: state.fontSize - 1, color }
   };
 
+  if (isXAxis && gf.showMinorGrid && gf.showXGrid) {
+    axObj.minor = { showgrid: true, gridcolor: gf.minorGridColor || '#f1f5f9', gridwidth: 0.6 };
+  }
+
   if (!isXAxis && scaleCfg) {
     const tf = getTickFormat(scaleCfg.decimals);
     if (tf) axObj.tickformat = tf;
 
-    if (scaleCfg.min !== null && scaleCfg.min !== undefined && !isNaN(scaleCfg.min) &&
-        scaleCfg.max !== null && scaleCfg.max !== undefined && !isNaN(scaleCfg.max)) {
-      axObj.range = [scaleCfg.min, scaleCfg.max];
+    // A single bound is enough: the other end stays automatic.
+    const lo = Number.isFinite(scaleCfg.min) ? scaleCfg.min! : null;
+    const hi = Number.isFinite(scaleCfg.max) ? scaleCfg.max! : null;
+    if (lo !== null && hi !== null) {
+      axObj.range = [lo, hi];
       axObj.autorange = false;
+    } else if (lo !== null || hi !== null) {
+      axObj.range = [lo, hi];
+      axObj.autorange = lo !== null ? 'max' : 'min';
     }
 
+    // Own round tick values on every axis (overlaid axes would otherwise copy the Y1 positions).
+    axObj.tickmode = 'auto';
     if (scaleCfg.majorStep && scaleCfg.majorStep > 0) {
+      axObj.tickmode = 'linear';
       axObj.dtick = scaleCfg.majorStep;
     }
 
@@ -107,6 +105,10 @@ export function buildAxisStyle(
   return axObj;
 }
 
+/** Daily peak labels are drawn up to this number of days: beyond it they cover the figure. */
+export const MAX_PEAK_DAYS = 31;
+
+/** Adds the peak labels; false when they were left out because the period is too long. */
 export function calculatePeakAnnotations(
   xVals: any[],
   yVals: (number | null)[],
@@ -114,7 +116,7 @@ export function calculatePeakAnnotations(
   annotations: any[],
   yref: string,
   decimals: 'auto' | '0' | '1' | '2' | '3' = 'auto'
-) {
+): boolean {
   if (mode === 'global') {
     let maxVal = -Infinity;
     let minVal = Infinity;
@@ -135,7 +137,7 @@ export function calculatePeakAnnotations(
         y: maxVal,
         xref: 'x',
         yref,
-        text: `🔴 Max: ${formatNumberWithDecimals(maxVal, decimals)}`,
+        text: `Max: ${formatNumberWithDecimals(maxVal, decimals)}`,
         showarrow: true,
         arrowhead: 2,
         arrowcolor: '#e11d48',
@@ -152,7 +154,7 @@ export function calculatePeakAnnotations(
         y: minVal,
         xref: 'x',
         yref,
-        text: `🔵 Min: ${formatNumberWithDecimals(minVal, decimals)}`,
+        text: `Min: ${formatNumberWithDecimals(minVal, decimals)}`,
         showarrow: true,
         arrowhead: 2,
         arrowcolor: '#0284c7',
@@ -168,7 +170,7 @@ export function calculatePeakAnnotations(
     for (let i = 0; i < yVals.length; i++) {
       const v = yVals[i];
       if (v === null || isNaN(v)) continue;
-      const day = String(xVals[i]).split(' ')[0];
+      const day = String(xVals[i]).slice(0, 10);
       if (!dayGroups[day]) {
         dayGroups[day] = { maxVal: v, maxIdx: i, minVal: v, minIdx: i };
       } else {
@@ -177,6 +179,7 @@ export function calculatePeakAnnotations(
       }
     }
 
+    if (Object.keys(dayGroups).length > MAX_PEAK_DAYS) return false;
     Object.values(dayGroups).forEach(g => {
       annotations.push({
         x: xVals[g.maxIdx],
@@ -204,7 +207,8 @@ export function calculatePeakAnnotations(
       });
     });
   }
+  return true;
 }
 
 // Large-series helpers live in a DOM-free module so that they can be unit-tested.
-export { DECIMATION_THRESHOLD, WEBGL_THRESHOLD, minMaxDecimationIndices, decimateSeries, decimationTarget } from './decimation';
+export { averageBars, MAX_BARS, DECIMATION_THRESHOLD, WEBGL_THRESHOLD, minMaxDecimationIndices, decimateSeries, decimationTarget } from './decimation';
