@@ -1,3 +1,56 @@
+# 🚀 ChartMate v0.3.2 — Figure Layout, Maps & Large Tables
+
+> **Release type**: improvements and fixes on top of v0.3.1
+> **Portable binary**: `ChartMate-v0.3.2-windows-x64.exe` — runs on its own, no extra DLL needed
+
+## 🌟 Highlights
+
+- **Figures that fit**: margins, legends and axes are placed from the measured size of the text. Charts with up to four Y axes, legends in any position and MultiPlot panels no longer overlap or get cut, on screen and in exported files.
+- **Better exports**: PNG files carry their resolution (300/600 dpi) and open at their physical size; PDF files use the chosen font family and keep subscripts.
+- **Maps**: points can be coloured by a text column (energy classes from green to red), outliers no longer flatten the colour scale, and the default cluster cell follows the extent of the points.
+- **Very large tables**: files that exceed the memory available to the interface open with the rows that fit (stated on screen); re-sampling still uses all rows.
+- **Dates**: day-first dates (`17/02/2017`) and records that are not in time order are drawn on a proper time axis.
+
+## ✨ Other changes
+
+- Files can be dropped on the window; the interface fonts are bundled, so it looks the same without a connection.
+- Default columns are chosen from names and values; axis titles follow the plotted column.
+- Carpet plot on a calendar axis with missing days left blank; lines are broken at data gaps.
+- Calibration indices are written under the title instead of over the curves.
+- Scatter charts with thousands of points are drawn 3 to 5 times faster.
+
+## 🐛 Fixes
+
+- Deleting a project, chart, MultiPlot or map waits for the confirmation.
+- Comfort hours are computed from the sampling step instead of counting samples.
+- Projects restore their MultiPlot and map; special characters in names are shown correctly.
+- CSV files in Windows-1252/Latin-1 are read instead of being rejected.
+- *1 Week* and *1 Month* windows no longer include one extra day.
+- MySQL connections to `localhost` work with servers that listen on 127.0.0.1 only, and the reason of a failed connection is shown.
+- LaTeX tables escape special characters in names and captions.
+
+If you computed comfort hours with an earlier version on data that are not hourly, recompute them with this one. The full list is in [`CHANGELOG.md`](https://github.com/RobertoVilla98/ChartMate/blob/main/CHANGELOG.md).
+
+## 📦 Release assets
+
+| Asset | Platform | Description |
+| :--- | :--- | :--- |
+| **`ChartMate-v0.3.2-windows-x64.zip`** | Windows 10/11 (x64) | Portable package: `ChartMate-v0.3.2-windows-x64.exe`, `sample_building_data.csv`, `LICENSE`, `THIRD_PARTY_NOTICES.md` |
+| **`ChartMate-v0.3.2-windows-x64.exe`** | Windows 10/11 (x64) | Portable executable, runs on its own (requires the Microsoft Edge WebView2 Runtime, preinstalled on Windows 10/11) |
+| `.msi` / `-setup.exe` | Windows 10/11 (x64) | Installers |
+| Universal `.dmg` | macOS 10.15+ | Apple Silicon and Intel (unsigned: right-click → *Open* the first time) |
+| `.AppImage` / `.deb` / `.rpm` | Linux x64 | Requires WebKitGTK 4.1 |
+
+**SHA-256 checksums (portable assets)**
+
+```
+44537bb7d0080d7f86f7fd51297f81b021c63addb47fbae640488e0049ddfccc  ChartMate-v0.3.2-windows-x64.exe
+74bc356615521845521b023f47df1efa34db707b84774fb0c75a9d212ef3b517  ChartMate-v0.3.2-windows-x64.zip
+```
+
+---
+---
+
 # 🚀 ChartMate v0.3.1 — Maintenance & Citation Release
 
 > **Release type**: maintenance release of v0.3.0, archived on Zenodo for a citable DOI

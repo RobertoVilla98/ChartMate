@@ -5,6 +5,8 @@ All notable changes to ChartMate. Detailed notes for each release are in
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-12-26
+
 ### Added
 - Files can be dropped on the window.
 - Maps coloured by a text column (one colour per category; energy classes from green to red).
