@@ -127,3 +127,4 @@ untime\<size>\` and loads it. MSVC builds (CI releases) are unchanged: they link
 ### v0.3.2 — Release (2026-12-26)
 - [x] Version, citation metadata, README, changelog and release notes updated; `CITATION.cff` validated.
 - [x] Portable exe and zip built (SHA-256 in `RELEASE_NOTES.md`); zip extracted into an empty folder, all tabs opened with the sample data without errors.
+- [x] v0.3.2 published (Latest) with installers for Windows, macOS and Linux and the portable exe/zip; archived on Zenodo, v0.3.2 DOI 10.5281/zenodo.25652997 (concept DOI unchanged).
