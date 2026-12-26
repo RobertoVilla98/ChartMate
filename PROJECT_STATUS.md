@@ -1,11 +1,11 @@
 # ChartMate — Project Status & Milestone Log
 
-## 🎯 Current Release Status: **v0.3.1 — Maintenance & Citation Release** (features of v0.3.0, archived on Zenodo)
-- **Executable Targets**: `ChartMate.exe` and `ChartMate-v0.3.1-windows-x64.exe` (50 MB, version 0.3.1), portable package `ChartMate-v0.3.1-windows-x64.zip` (16 MB: exe, sample data, LICENSE, THIRD_PARTY_NOTICES.md). Verified: zip extracted into an empty folder starts without `WebView2Loader.dll`.
+## 🎯 Current Release Status: **v0.3.2 — Figure Layout, Maps & Large Tables**
+- **Executable Targets**: `ChartMate.exe` and `ChartMate-v0.3.2-windows-x64.exe` (51 MB, version 0.3.2), portable package `ChartMate-v0.3.2-windows-x64.zip` (16 MB: exe, sample data, LICENSE, THIRD_PARTY_NOTICES.md). Verified: zip extracted into an empty folder starts without `WebView2Loader.dll`.
 - **Automated Test Suite**:
-  - Rust I/O engine (`cargo test -p chartmate-io`): **21/21 passed** (13 formats vs CSV reference, binary IPC round trip, memory-limited messages, Latin-1 CSV, re-sampling statistics, row-limit convention).
-  - TypeScript (`npm test`): **47/47 passed** (figure layout, map helpers, column roles, PNG resolution, PDF text, comfort vs pythermalcomfort, G14, duration/dose, carpet, statistics, decimation, plates, column/row equivalence, plate size, export fonts, T–RH zone, comfort warm-up, G14 monthly energy).
-- **Release documents**: `RELEASE_NOTES.md` (v0.3.1, v0.3.0, v0.2.0), `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`.
+  - Rust I/O engine (`cargo test -p chartmate-io`): **22/22 passed** (13 formats vs CSV reference, binary IPC round trip, memory-limited messages, Latin-1 CSV, re-sampling statistics, row-limit convention).
+  - TypeScript (`npm test`): **50/50 passed** (figure layout, map helpers, column roles, PNG resolution, PDF text, comfort vs pythermalcomfort, G14, duration/dose, carpet, statistics, decimation, plates, column/row equivalence, plate size, export fonts, T–RH zone, comfort warm-up, G14 monthly energy).
+- **Release documents**: `RELEASE_NOTES.md` (v0.3.2, v0.3.1, v0.3.0, v0.2.0), `CHANGELOG.md`, `THIRD_PARTY_NOTICES.md`.
 
 ---
 
@@ -111,7 +111,7 @@ untime\<size>\` and loads it. MSVC builds (CI releases) are unchanged: they link
 - [x] v0.3.1 published (Latest) and archived on Zenodo: concept DOI **10.5281/zenodo.24365419** (all versions), v0.3.1 DOI 10.5281/zenodo.24365420; DOI in `CITATION.cff` (`doi`, `identifiers`) and README (badge, APA/BibTeX).
 - [x] Local `CLAUDE.md` (imports `AGENTS.md`, lists the tracking files, git and release procedure); `.gitignore` extended (CLAUDE.md, handoff and personal guides, logs, OS/editor files).
 
-### Figure layout, maps, exports and large tables (2026-12-26, not released yet)
+### Figure layout, maps, exports and large tables (2026-12-26, released in v0.3.2)
 - [x] Layout from measured text sizes (`charts/figure_fit.ts`, `figure_display.ts`, `figure_frame.ts`): 2-4 Y axes, legends in every position, 8.5-17 cm widths, MultiPlot from 1x2 to 3x3, building-physics figures and plates.
 - [x] Maps: category colours, percentile colour range, density scale, view fitted to the points; five basemaps checked.
 - [x] Default columns from their names (`data/column_roles.ts`); axis titles follow the series (`core/axis_titles.ts`).
@@ -123,3 +123,7 @@ untime\<size>\` and loads it. MSVC builds (CI releases) are unchanged: they link
 - [x] MySQL connector checked against a local stand-in that speaks the MySQL protocol: wrong user, table list, query with NULL, decimals, dates and accented text, re-sampling of the result.
 - [x] Tests: `npm test` 50/50, `cargo test -p chartmate-io` 22/22.
 - [ ] MySQL connection against a real server.
+
+### v0.3.2 — Release (2026-12-26)
+- [x] Version, citation metadata, README, changelog and release notes updated; `CITATION.cff` validated.
+- [x] Portable exe and zip built (SHA-256 in `RELEASE_NOTES.md`); zip extracted into an empty folder, all tabs opened with the sample data without errors.

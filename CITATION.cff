@@ -12,9 +12,9 @@ authors:
     region: MI
     post-code: "20133"
     country: IT
-version: 0.3.1
+version: 0.3.2
 doi: 10.5281/zenodo.24365419
-date-released: 2026-11-19
+date-released: 2026-12-26
 license: MIT
 repository-code: "https://github.com/RobertoVilla98/ChartMate"
 abstract: >-
