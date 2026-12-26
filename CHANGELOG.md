@@ -19,6 +19,9 @@ All notable changes to ChartMate. Detailed notes for each release are in
 - Map colours use the 2nd–98th percentile when outliers would flatten the scale (stated in the legend); density scale without saturation.
 - Comfort and T–RH axes leave out the most extreme 0.1 % of long series and state how many samples fall outside.
 - Axis titles set automatically follow the plotted column.
+- The timestamp column is recognised by its values as well as by its name; full timestamps are preferred to dates. Columns without any value are not proposed.
+- Records that are not in time order (one row per building, for example) are proposed as points; the default cluster cell of the map follows the extent of the points.
+- Scatter charts with thousands of points are drawn 3 to 5 times faster.
 
 ### Fixed
 - Deleting a project, chart, MultiPlot or map now waits for the confirmation.
@@ -29,6 +32,9 @@ All notable changes to ChartMate. Detailed notes for each release are in
 - CSV files in Windows-1252/Latin-1 are read instead of being rejected.
 - *1 Week* and *1 Month* windows no longer include one extra day; dates are updated after re-sampling.
 - Map PNG export follows the selected resolution.
+- Dates written day first (`17/02/2017`) are drawn on a time axis and in time order, not as labels in file order; the time window covers the earliest to the latest date.
+- MySQL connections to `localhost` work with servers that listen on 127.0.0.1 only; attempts give up after 10 seconds and the reason of a failure is shown.
+- A file that cannot be opened no longer prevents re-sampling of the data already loaded.
 - LaTeX tables escape special characters in names and captions.
 
 ## [0.3.1] — 2026-11-19

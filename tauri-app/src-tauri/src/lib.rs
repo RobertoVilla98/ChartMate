@@ -43,6 +43,7 @@ impl DatasetCache {
 /// `tauri-app/src/data/table.ts` (numbers as raw f64, no text conversion, no JSON for the data).
 #[tauri::command(async)]
 fn load_dataset(cache: tauri::State<'_, DatasetCache>, file_path: String, options: Option<ParseOptions>) -> Result<Response, String> {
+    std::fs::metadata(&file_path).map_err(|e| format!("{}: {}", file_path, e))?;
     cache.clear();
     let ds = chartmate_io::load_columnar(&file_path, options)?;
     Ok(Response::new(cache.encode_and_store(ds)))
@@ -185,27 +186,51 @@ fn save_projects_store(app: tauri::AppHandle, data: serde_json::Value) -> Result
     Ok(())
 }
 
+/// The server's own words, without the driver's wrapping.
+fn mysql_message(e: &mysql::Error) -> String {
+    match e {
+        mysql::Error::MySqlError(m) => format!("{} (MySQL {})", m.message, m.code),
+        other => other.to_string(),
+    }
+}
+
+fn connect_mysql(config: &SqlConnectionConfig) -> Result<mysql::Conn, String> {
+    let host = config.host.trim();
+    // "localhost" may mean IPv4 or IPv6, and the driver tries only the first: servers often listen
+    // on 127.0.0.1 alone.
+    let hosts: &[&str] = if host.eq_ignore_ascii_case("localhost") { &["127.0.0.1", "::1"] } else { &[host] };
+    let mut first_error = None;
+    for h in hosts {
+        let mut builder = mysql::OptsBuilder::new()
+            .ip_or_hostname(Some(*h))
+            .tcp_port(config.port)
+            // TCP only: on a local server the client would otherwise look for a socket or named pipe.
+            .prefer_socket(false)
+            .tcp_connect_timeout(Some(std::time::Duration::from_secs(10)))
+            .db_name(Some(config.database.trim()))
+            .user(Some(config.user.trim()));
+        if let Some(pwd) = config.password.as_ref().filter(|p| !p.is_empty()) {
+            builder = builder.pass(Some(pwd));
+        }
+        match mysql::Conn::new(builder) {
+            Ok(conn) => return Ok(conn),
+            // The server answered (wrong user, unknown database): no other address to try.
+            Err(e @ mysql::Error::MySqlError(_)) => return Err(mysql_message(&e)),
+            Err(e) => {
+                first_error.get_or_insert(mysql_message(&e));
+            }
+        }
+    }
+    Err(first_error.unwrap_or_default())
+}
+
 #[tauri::command(async)]
 fn test_sql_connection(config: SqlConnectionConfig) -> Result<SqlConnectionStatus, String> {
     use mysql::prelude::*;
-    use mysql::{Conn, OptsBuilder};
     use std::time::Instant;
 
     let start = Instant::now();
-    let mut builder = OptsBuilder::new()
-        .ip_or_hostname(Some(config.host.trim()))
-        .tcp_port(config.port)
-        .db_name(Some(config.database.trim()))
-        .user(Some(config.user.trim()));
-
-    if let Some(ref pwd) = config.password {
-        if !pwd.is_empty() {
-            builder = builder.pass(Some(pwd));
-        }
-    }
-
-    let mut conn = Conn::new(builder)
-        .map_err(|e| format!("MySQL connection failed: {}", e))?;
+    let mut conn = connect_mysql(&config)?;
 
     let latency_ms = start.elapsed().as_millis();
 
@@ -229,29 +254,16 @@ fn execute_sql_query(
     max_rows: Option<usize>,
 ) -> Result<Response, String> {
     use mysql::prelude::*;
-    use mysql::{Conn, OptsBuilder, Value};
+    use mysql::Value;
 
     // Same convention as the file readers: None = default limit, Some(0) = all rows.
     let limit = chartmate_io::columnar::effective_limit(max_rows);
 
-    let mut builder = OptsBuilder::new()
-        .ip_or_hostname(Some(config.host.trim()))
-        .tcp_port(config.port)
-        .db_name(Some(config.database.trim()))
-        .user(Some(config.user.trim()));
-
-    if let Some(ref pwd) = config.password {
-        if !pwd.is_empty() {
-            builder = builder.pass(Some(pwd));
-        }
-    }
-
-    let mut conn = Conn::new(builder)
-        .map_err(|e| format!("MySQL connection failed: {}", e))?;
+    let mut conn = connect_mysql(&config)?;
 
     let result = conn
         .query_iter(query.trim())
-        .map_err(|e| format!("SQL query error: {}", e))?;
+        .map_err(|e| mysql_message(&e))?;
 
     let columns: Vec<String> = result
         .columns()

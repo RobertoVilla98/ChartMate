@@ -1,4 +1,4 @@
-import { dayKey, dowOf, nRowsOf, strideIndices, numGetter, textGetter, timeColumn, timestampMs, type Rows } from './source.ts';
+import { dayKey, dowOf, nRowsOf, strideIndices, numGetter, textGetter, timeAxis, timeColumn, timestampMs, type Rows } from './source.ts';
 import type { GridFrameConfig } from './core/types';
 import { EDGE, estimateAxisHeight, estimateAxisWidth, gridDomains, wrapText, type FigureMeasure } from './charts/figure_fit.ts';
 
@@ -1993,6 +1993,9 @@ export function buildCompositePlateFigure(
 
   const nPlate = nRowsOf(rows);
   const tsTextPlate = textGetter(rows, Math.max(0, columns.indexOf(tsCol)));
+  const time = timeAxis(rows, columns.indexOf(tsCol));
+  const rowAt = time?.order ? (k: number) => time.order![k] : (k: number) => k;
+  const nDrawn = time?.order?.length ?? nPlate;
   let xVals: string[] | null = null;
   const palette = ['#000000', '#059669', '#0284c7', '#d97706'];
   const ref = (letter: 'x' | 'y', i: number) => `${letter}${i === 0 ? '' : i + 1}`;
@@ -2022,15 +2025,17 @@ export function buildCompositePlateFigure(
         continue;
       }
     }
-    xVals ??= Array.from({ length: nPlate }, (_, i) => tsTextPlate(i) || String(i + 1));
+    xVals ??= Array.from({ length: nDrawn }, (_, k) => (time ? time.text[rowAt(k)] : tsTextPlate(k)) || String(k + 1));
     const cPos = columns.indexOf(slot);
     const yGet = numGetter(rows, cPos);
     traces.push({
       type: 'scatter',
-      mode: 'lines',
+      // Records in no time order (one row per building, say) are points, not a line.
+      mode: time?.order ? 'markers' : 'lines',
+      marker: { size: 3, color: palette[idx % palette.length] },
       x: xVals,
-      y: cPos !== -1 ? Array.from({ length: nPlate }, (_, i) => {
-        const v = yGet(i);
+      y: cPos !== -1 ? Array.from({ length: nDrawn }, (_, k) => {
+        const v = yGet(rowAt(k));
         return Number.isFinite(v) ? v : null;
       }) : [],
       xaxis: ref('x', idx),

@@ -13,7 +13,7 @@ import {
   parseTimestampMs,
   resolveDtHours
 } from '../src/scientific_modules.ts';
-import { minMaxDecimationIndices, decimateSeries } from '../src/charts/decimation.ts';
+import { minMaxDecimationIndices, decimateSeries, lightenMarkers } from '../src/charts/decimation.ts';
 
 const close = (a: number, b: number, tol: number, msg?: string) =>
   assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
@@ -217,4 +217,25 @@ test('quickselect returns the same order statistics as a full sort', async () =>
       assert.equal(selectKth(Float64Array.from(a), k, 0, n - 1), sorted[k], `n=${n} q=${q}`);
     }
   }
+});
+
+test('marker thinning drops only points on the same pixel and keeps the extremes', () => {
+  const n = 20_000;
+  const x = Array.from({ length: n }, (_, i) => i % 200), y = Array.from({ length: n }, (_, i) => (i % 100) / 10);
+  y[777] = 500;
+  const t = { type: 'scatter', mode: 'markers', x, y, marker: { size: 5, color: '#000' } };
+  const layout = { width: 600, height: 400, xaxis: {}, yaxis: {} };
+  const { full, outline } = lightenMarkers([t], layout);
+  assert.ok(full[0].y.length < n / 10 && Math.max(...full[0].y) === 500);
+  // Every dropped point has a kept one within a pixel.
+  const cx = 199 / 600, cy = 500 / 400;
+  for (let i = 0; i < n; i += 97) assert.ok(full[0].x.some((v: number, k: number) => Math.abs(v - x[i]) <= cx && Math.abs(full[0].y[k] - y[i]) <= cy));
+  assert.ok(outline![0].y.length <= 4 && outline![0].y.includes(500));
+  // Short, see-through and category traces are untouched.
+  const cat = { ...t, x: x.map(v => `zone ${v}`) };
+  const see = { ...t, marker: { opacity: 0.5 } };
+  const same = lightenMarkers([cat, see], layout);
+  assert.equal(same.outline, null);
+  assert.equal(same.full[0], cat);
+  assert.equal(same.full[1], see);
 });

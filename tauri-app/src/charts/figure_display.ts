@@ -1,6 +1,7 @@
 // @ts-ignore
 import Plotly from 'plotly.js-dist-min';
 import { previewScale, sameMeasure, type AxisExtent, type FigureMeasure } from './figure_fit';
+import { lightenMarkers } from './decimation';
 
 /** CSS pixels per centimetre (96 px/in). */
 export const PX_PER_CM = 96 / 2.54;
@@ -20,23 +21,29 @@ export async function showFigure(el: HTMLElement, build: FigureBuilder): Promise
   generation.set(el, gen);
   const cfg = { responsive: false, displayModeBar: false };
   const first = build(null);
+  // Long marker traces are slow to redraw: the layout is found on their extremes, then they are
+  // drawn once.
+  const { full, outline } = lightenMarkers(first.traces, first.layout);
   applyPreviewScale(el, first.layout.width, first.layout.height);
-  await Plotly.newPlot(el, first.traces, first.layout, cfg);
-  if (generation.get(el) !== gen || !el.isConnected) return;
+  await Plotly.newPlot(el, outline ?? full, first.layout, cfg);
+  const current = () => generation.get(el) === gen && el.isConnected;
+  if (!current()) return;
   // Web fonts change the text width: measure only once they are loaded.
   await document.fonts?.ready;
   // Usually one refinement is enough; a second one runs when the new layout changed the text (a
   // legend that wraps, tick labels with one digit more).
   let measured = measureFigure(el);
+  let layout = first.layout;
   for (let pass = 0; pass < 3; pass++) {
-    const { layout } = build(measured);
+    layout = build(measured).layout;
     // Trace arrays are the same as in the first pass: only the layout changes.
     await Plotly.relayout(el, layout);
-    if (generation.get(el) !== gen || !el.isConnected) return;
+    if (!current()) return;
     const next = measureFigure(el);
-    if (sameMeasure(measured, next)) return;
+    if (sameMeasure(measured, next)) break;
     measured = next;
   }
+  if (outline) await Plotly.react(el, full, layout, cfg);
 }
 
 /** Scales the drawn element; the negative margins make it occupy its scaled size in the page. */

@@ -1,7 +1,7 @@
 // Decoder of the binary dataset message (layout: chartmate-io/src/columnar.rs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeDataset, numericValues, axisValues, cellText, rowCount } from '../src/data/table.ts';
+import { decodeDataset, numericValues, axisValues, cellText, rowCount, timeOrder } from '../src/data/table.ts';
 
 /** Builds a message the way the Rust encoder does. */
 function encode(columns: string[], cols: (number[] | string[])[]) {
@@ -39,4 +39,18 @@ test('binary dataset message decodes to typed columns and a lazy text view', () 
   assert.equal(cellText(ds, 1, 1), '');
   assert.deepEqual(ds.rows[2], ['2026-01-01 02:00:00', '3', 'C']);
   assert.ok(!Object.keys(ds).includes('rows'), 'rows is a lazy, non-enumerable view');
+});
+
+test('day-first dates become a sorted time axis', () => {
+  const ds = decodeDataset(encode(['d', 'v'], [['17/02/2017', '06/06/2022', '', '21/11/2020'], [1, 2, 9, 3]]));
+  const order = timeOrder(ds, 'd');
+  assert.deepEqual(order, [0, 3, 1], 'time order, rows without a date left out');
+  assert.deepEqual(axisValues(ds, 'd', order), ['2017-02-17', '2020-11-21', '2022-06-06']);
+  assert.deepEqual(numericValues(ds, 'v', order), [1, 3, 2]);
+  // Ordered ISO timestamps and plain text are left as they are.
+  const plain = decodeDataset(encode(['ts', 'zone'], [['2026-01-01 00:00:00', '2026-01-01 01:00:00'], ['B', 'A']]));
+  assert.equal(timeOrder(plain, 'ts'), undefined);
+  assert.deepEqual(axisValues(plain, 'ts'), ['2026-01-01 00:00:00', '2026-01-01 01:00:00']);
+  assert.equal(timeOrder(plain, 'zone'), undefined);
+  assert.deepEqual(axisValues(plain, 'zone'), ['B', 'A']);
 });

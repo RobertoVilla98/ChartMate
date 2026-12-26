@@ -88,6 +88,17 @@ export function densityMax(lats: number[], lons: number[], weights: number[], zo
   return Math.max(s[Math.floor((s.length - 1) * 0.99)] * 0.279, peak) || 1;
 }
 
+/** Cell sizes offered by the clustering menu, degrees. */
+const CLUSTER_CELLS = [0.0005, 0.002, 0.005, 0.02, 0.1];
+
+/** Cell that gives about 15 rows of clusters over the central 98 % of the latitudes. */
+export function clusterCell(lats: ArrayLike<number>): number {
+  const s = Float64Array.from(lats).filter(v => Number.isFinite(v) && v !== 0 && Math.abs(v) <= 90).sort();
+  if (s.length === 0) return 0.002;
+  const span = s[Math.ceil((s.length - 1) * 0.99)] - s[Math.floor((s.length - 1) * 0.01)];
+  return CLUSTER_CELLS.find(c => c * 15 >= span) ?? 0.1;
+}
+
 const mercatorY = (lat: number) => {
   const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
   return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);

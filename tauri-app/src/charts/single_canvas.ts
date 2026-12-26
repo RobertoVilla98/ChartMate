@@ -1,4 +1,4 @@
-import { axisValues, cellText, getColumn, isNumericColumn, numericValues, rowCount } from '../data/table';
+import { axisValues, cellText, getColumn, isNumericColumn, numericValues, rowCount, timeOrder } from '../data/table';
 import { averageBars, buildAxisStyle, calculatePeakAnnotations, decimateSeries, decimationTarget, MAX_BARS, MAX_PEAK_DAYS, WEBGL_THRESHOLD } from './chart_utils';
 import { PX_PER_CM, showFigure } from './figure_display';
 import { frameFigure } from './figure_frame';
@@ -24,12 +24,14 @@ export function updateChart() {
   if (state.dataset && state.selectedX) {
     const ds = state.dataset;
     // Row selection for the time window, as indices into the typed columns.
-    let sel: number[] | undefined;
+    let sel = timeOrder(ds, state.selectedX);
     if (state.timeframeMode !== 'all' && state.hasTimestamp && state.selectedX === state.timestampCol && (state.startDate || state.endDate)) {
       const xc = getColumn(ds, state.selectedX);
+      const base = sel;
       sel = [];
-      const n = rowCount(ds);
-      for (let i = 0; i < n; i++) {
+      const n = base?.length ?? rowCount(ds);
+      for (let k = 0; k < n; k++) {
+        const i = base ? base[k] : k;
         const val = toISODate(xc && !isNumericColumn(xc) ? xc[i] : cellText(ds, i, ds.columns.indexOf(state.selectedX)));
         if (val && state.startDate && val < state.startDate) continue;
         if (val && state.endDate && val > state.endDate) continue;
@@ -74,7 +76,7 @@ export function updateChart() {
         xs = d.x;
         ys = d.y;
         notes.push(`${tr.column}: ${t('bars_averaged').replace('{k}', String(d.perBar))}`);
-      } else      if (state.decimateLargeSeries && (tr.chartType === 'line' || tr.chartType === 'area')) {
+      } else if (state.decimateLargeSeries && (tr.chartType === 'line' || tr.chartType === 'area')) {
         const d = decimateSeries(xVals, yVals, decimationTarget(pxW * 2));
         xs = d.x;
         ys = d.y;

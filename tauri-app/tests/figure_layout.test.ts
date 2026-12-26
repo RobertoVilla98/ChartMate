@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gridDomains, previewScale, sameMeasure, stackRightAxes, wrapText } from '../src/charts/figure_fit.ts';
-import { bubbleSizes, categoryColors, colorRange, densityMax, fitView, isCategorical } from '../src/charts/map_utils.ts';
+import { bubbleSizes, categoryColors, clusterCell, colorRange, densityMax, fitView, isCategorical } from '../src/charts/map_utils.ts';
 import { withPngDpi } from '../src/charts/png_dpi.ts';
 import { standardizeFontsFor, toWinAnsi } from '../src/charts/export_fonts.ts';
 import { followSeries } from '../src/core/axis_titles.ts';
@@ -174,4 +174,13 @@ test('comfort hours do not depend on the sampling step', () => {
   assert.ok(hourly.totalHours > 0);
   assert.equal(hourly.totalHours, tenMin.totalHours);
   assert.equal(hourly.cat1Hours, tenMin.cat1Hours);
+});
+
+test('the default cluster cell follows the extent of the points', () => {
+  const span = (d: number) => Array.from({ length: 1000 }, (_, i) => 45 + (d * i) / 999);
+  assert.equal(clusterCell(span(0.004)), 0.0005);
+  assert.equal(clusterCell(span(0.15)), 0.02);
+  assert.equal(clusterCell(span(8)), 0.1);
+  assert.equal(clusterCell([...span(0.004), 60, 0]), 0.0005, 'a stray point does not count');
+  assert.equal(clusterCell([]), 0.002);
 });

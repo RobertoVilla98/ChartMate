@@ -1,4 +1,6 @@
-import { cellText, decodeDataset, getColumn, isNumericColumn, rowCount } from './table';
+import { decodeDataset, getColumn, isNumericColumn, rowCount, timeOrder } from './table';
+import { dayKey, timeColumn } from '../source';
+import { clusterCell } from '../charts/map_utils';
 import { detectColumnRoles, isEnergy, isRoomTemperature, isTemperature, suggestUnit } from './column_roles';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -26,12 +28,15 @@ export function calculateTimeframeDates(mode: string) {
   const tsIdx = state.dataset.columns.indexOf(state.timestampCol);
   if (tsIdx === -1 || rowCount(state.dataset) === 0) return;
 
-  const n = rowCount(state.dataset);
-  const firstVal = cellText(state.dataset, 0, tsIdx);
-  const lastVal = cellText(state.dataset, n - 1, tsIdx);
-
-  const firstDateStr = toISODate(firstVal);
-  const lastDateStr = toISODate(lastVal);
+  // Earliest and latest date, wherever they are in the file.
+  let lo = Infinity, hi = -Infinity;
+  for (const ms of timeColumn(state.dataset, tsIdx)) {
+    if (ms < lo) lo = ms;
+    if (ms > hi) hi = ms;
+  }
+  if (hi < lo) return;
+  const firstDateStr = dayKey(lo);
+  const lastDateStr = dayKey(hi);
 
   if (mode === 'all') {
     state.startDate = firstDateStr;
@@ -123,12 +128,18 @@ export function applyDatasetMetadata(preview: DatasetPreview, resetCanvas: boole
     // Only numeric series are proposed: text, dates, identifiers and coordinates cannot be plotted.
     const roles = detectColumnRoles(
       preview.columns,
-      c => isNumericColumn(getColumn(preview, c)),
+      c => {
+        // A column without any value is read as numeric: there is nothing to plot in it.
+        const col = getColumn(preview, c);
+        return isNumericColumn(col) && col.some(Number.isFinite);
+      },
       [state.selectedX, state.geoLatCol, state.geoLonCol]
     );
     const isTemp = isTemperature(roles.indoorTemp);
     const proposed = [...new Set([isTemp ? roles.indoorTemp : '', roles.rh, ...roles.series].filter(Boolean))];
 
+    // Records in no time order (one row per building, say) are points, not a line.
+    const chartType = timeOrder(preview, state.selectedX) ? 'scatter' : 'line';
     state.traces = [];
     state.y1Title = state.y2Title = state.y3Title = state.y4Title = '';
     state.xTitle = '';
@@ -136,11 +147,11 @@ export function applyDatasetMetadata(preview: DatasetPreview, resetCanvas: boole
       state.axisScales[ax] = { title: '', min: null, max: null, decimals: 'auto', majorStep: null, minorStep: null };
     }
     if (proposed.length > 0) {
-      state.traces.push({ column: proposed[0], axis: 'y1', chartType: 'line', color: '#000000', lineWidth: 2.0, lineDash: 'solid' });
+      state.traces.push({ column: proposed[0], axis: 'y1', chartType, color: '#000000', lineWidth: 2.0, lineDash: 'solid' });
       state.y1Title = proposed[0];
     }
     if (proposed.length > 1) {
-      state.traces.push({ column: proposed[1], axis: 'y2', chartType: 'line', color: '#0284c7', lineWidth: 1.8, lineDash: rowCount(preview) > 2000 ? 'solid' : 'dash' });
+      state.traces.push({ column: proposed[1], axis: 'y2', chartType, color: '#0284c7', lineWidth: 1.8, lineDash: rowCount(preview) > 2000 ? 'solid' : 'dash' });
       state.y2Title = proposed[1];
     }
 
@@ -148,12 +159,14 @@ export function applyDatasetMetadata(preview: DatasetPreview, resetCanvas: boole
     const energyClass = preview.columns.find(c => /^(classe_?energetica|energy_?class|energy_?rating|epc_?(class|rating))$/i.test(c.trim()));
     state.mapColorCol = energyClass ?? proposed[0] ?? '';
     state.mapSizeCol = '';
+    const lats = state.geoLatCol ? getColumn(preview, state.geoLatCol) : null;
+    if (isNumericColumn(lats)) state.mapClusterGridDeg = clusterCell(lats);
 
     // MultiPlot panels: one series each.
     for (let i = 0; i < 25; i++) {
       const col = proposed[i % Math.max(1, proposed.length)] || '';
       state.mpPanels[i] = {
-        traces: [{ column: col, axis: 'y1', chartType: 'line', color: DEFAULT_PALETTE[i % DEFAULT_PALETTE.length], lineWidth: 1.9, lineDash: 'solid' }],
+        traces: [{ column: col, axis: 'y1', chartType, color: DEFAULT_PALETTE[i % DEFAULT_PALETTE.length], lineWidth: 1.9, lineDash: 'solid' }],
         yTitle: col || `Panel ${getPanelLetter(i)}`,
         y2Title: '',
         y1Min: null,
@@ -239,6 +252,9 @@ export async function loadFile(path: string, resetCanvas: boolean = true) {
         .replaceAll('{total}', preview.total_rows.toLocaleString()));
     }
   } catch (err) {
+    // The back end has dropped the previous table: re-sampling then works on the rows shown here.
+    if (state.rawDatasetBackup) state.rawDatasetBackup.id = undefined;
+    if (state.dataset) state.dataset.id = undefined;
     alert(`${t('err_read_file')} ${err}`);
   }
 }

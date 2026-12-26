@@ -207,13 +207,14 @@ export function renderApp() {
                     </span>
                   ` : ''}
                 </div>
+                ${state.sqlStatus && !state.sqlStatus.connected ? `<div class="sql-error" role="alert">${esc(state.sqlStatus.message)}</div>` : ''}
 
                 ${state.sqlStatus?.tables && state.sqlStatus.tables.length > 0 ? `
                   <div class="form-group">
                     <label class="form-label">${t('sql_tables_label')}</label>
                     <select class="form-select" id="sql-table-select">
                       <option value="">${t('sql_tables_placeholder')}</option>
-                      ${state.sqlStatus.tables.map(tbl => `<option value="${tbl}">📋 ${tbl}</option>`).join('')}
+                      ${state.sqlStatus.tables.map(tbl => `<option value="${esc(tbl)}">📋 ${esc(tbl)}</option>`).join('')}
                     </select>
                   </div>
                 ` : ''}

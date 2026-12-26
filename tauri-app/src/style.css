@@ -622,6 +622,14 @@ textarea.sql-editor:focus {
   color: var(--sky);
 }
 
+.sql-error {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #be123c;
+  overflow-wrap: anywhere;
+}
+
 .cluster-stats-banner {
   background: var(--bg-app);
   border: 1px solid var(--border);

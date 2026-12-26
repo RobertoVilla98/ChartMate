@@ -77,7 +77,6 @@ export function attachDataEvents() {
       state.dataset = preview;
       state.rawDatasetBackup = preview;
       state.isResampled = false;
-      if (state.timeframeMode === 'all') calculateTimeframeDates('all');
       state.filePath = `mysql://${state.sqlConfig.host}:${state.sqlConfig.port}/${state.sqlConfig.database}`;
       applyDatasetMetadata(preview, true);
       renderApp();

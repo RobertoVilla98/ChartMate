@@ -6,6 +6,7 @@
 // `rows: string[][]` view is built lazily, only when a module still asks for it (building it for
 // 10^6 rows costs about a second, which the plotting path no longer pays).
 import type { DatasetPreview } from '../core/types';
+import { timeAxis } from '../source.ts';
 
 export type ColumnData = Float64Array | string[];
 
@@ -147,10 +148,19 @@ export function numericValues(ds: DatasetPreview, name: string, idx?: Int32Array
 }
 
 /** Values for an axis: text columns as text, numeric columns as numbers (null for gaps). */
+/** Row order that sorts the data along a time axis; undefined when the file is already in order. */
+export function timeOrder(ds: DatasetPreview, name: string): number[] | undefined {
+  const c = getColumn(ds, name);
+  if (!c || isNumericColumn(c)) return undefined;
+  return timeAxis(ds, ds.columns.indexOf(name))?.order ?? undefined;
+}
+
 export function axisValues(ds: DatasetPreview, name: string, idx?: Int32Array | number[]): (string | number | null)[] {
   const c = getColumn(ds, name);
   if (!c) return [];
   if (isNumericColumn(c)) return numericValues(ds, name, idx);
+  const time = timeAxis(ds, ds.columns.indexOf(name));
+  if (time) return idx ? Array.from(idx, i => time.text[i]) : Array.from(time.text);
   return idx ? Array.from(idx, i => c[i]) : c.slice();
 }
 

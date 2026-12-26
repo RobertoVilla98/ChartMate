@@ -119,4 +119,7 @@ untime\<size>\` and loads it. MSVC builds (CI releases) are unchanged: they link
 - [x] Backend: tables larger than the interface memory budget (512 MiB) are shown in part, re-sampling uses all rows; checked on 1.57 million rows x 116 columns.
 - [x] Native confirmation before deleting; projects restore MultiPlot and maps; file drop.
 - [x] Checked in the native application (development build and production executable alone in an empty folder).
+- [x] Unordered and day-first dates (`timeAxis` in `source.ts`), timestamp column found by its values, cluster cell from the extent of the points, long marker traces thinned per pixel (`lightenMarkers`).
+- [x] MySQL connector checked against a local stand-in that speaks the MySQL protocol: wrong user, table list, query with NULL, decimals, dates and accented text, re-sampling of the result.
+- [x] Tests: `npm test` 50/50, `cargo test -p chartmate-io` 22/22.
 - [ ] MySQL connection against a real server.

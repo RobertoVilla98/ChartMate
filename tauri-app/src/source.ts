@@ -126,6 +126,52 @@ export function timeColumn(rows: Rows, j: number): Float64Array {
   return out;
 }
 
+export interface TimeAxis {
+  /** Texts that Plotly reads as dates (ISO, year first). */
+  text: ArrayLike<string>;
+  /** Row indices in time order; null when the rows are already in order. */
+  order: number[] | null;
+}
+
+const timeAxisCache = new WeakMap<Float64Array, TimeAxis | null>();
+
+/**
+ * Column j as a time axis, or null when it holds no dates. Dates such as "17/02/2017" would be drawn
+ * by Plotly as plain labels, one per row and in file order: they are rewritten year first.
+ */
+export function timeAxis(rows: Rows, j: number): TimeAxis | null {
+  const ms = timeColumn(rows, j);
+  const hit = timeAxisCache.get(ms);
+  if (hit !== undefined) return hit;
+  const n = ms.length;
+  let valid = 0, sorted = true, last = -Infinity, first = -1;
+  for (let i = 0; i < n; i++) {
+    if (Number.isNaN(ms[i])) continue;
+    if (first < 0) first = i;
+    valid++;
+    if (ms[i] < last) sorted = false;
+    last = ms[i];
+  }
+  let out: TimeAxis | null = null;
+  if (valid > 0 && valid >= n * 0.5) {
+    const get = textGetter(rows, j);
+    const isoText = /^\d{4}-\d{2}-\d{2}/.test(get(first));
+    const text = Array.from({ length: n }, (_, i) => isoText ? get(i) : isoOf(ms[i]));
+    out = {
+      text,
+      order: sorted ? null : Array.from({ length: n }, (_, i) => i).filter(i => !Number.isNaN(ms[i])).sort((a, b) => ms[a] - ms[b])
+    };
+  }
+  timeAxisCache.set(ms, out);
+  return out;
+}
+
+const isoOf = (ms: number): string => {
+  if (Number.isNaN(ms)) return '';
+  const s = new Date(ms).toISOString();
+  return ms % 86_400_000 === 0 ? s.slice(0, 10) : `${s.slice(0, 10)} ${s.slice(11, 19)}`;
+};
+
 const DAY_MS = 86_400_000;
 const dayKeyCache = new Map<number, string>();
 

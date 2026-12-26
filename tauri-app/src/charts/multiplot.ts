@@ -1,4 +1,4 @@
-import { axisValues, numericValues } from '../data/table';
+import { axisValues, numericValues, timeOrder } from '../data/table';
 import { averageBars, buildAxisStyle, decimateSeries, decimationTarget, MAX_BARS, WEBGL_THRESHOLD } from './chart_utils';
 import { ensurePanelNormalized, getMultiPlotDimensions, getPanelLetter } from '../core/panels';
 import { DEFAULT_PALETTE, state } from '../core/state';
@@ -14,7 +14,8 @@ const y2Number = (i: number) => i + 30;
 function buildTraces(count: number, cols: number, pxW: number): any[] {
   const ds = state.dataset;
   let xVals: any[] = [];
-  if (ds && state.selectedX && ds.columns.includes(state.selectedX)) xVals = axisValues(ds, state.selectedX);
+  const order = ds ? timeOrder(ds, state.selectedX) : undefined;
+  if (ds && state.selectedX && ds.columns.includes(state.selectedX)) xVals = axisValues(ds, state.selectedX, order);
   if (xVals.length === 0) xVals = Array.from({ length: 24 }, (_, i) => `2026-09-01 ${String(i).padStart(2, '0')}:00`);
 
   const traces: any[] = [];
@@ -39,7 +40,7 @@ function buildTraces(count: number, cols: number, pxW: number): any[] {
       traces.push({ ...common, x: [xVals[0]], y: [null], yaxis: axisRef('y', i), type: 'scatter', mode: 'lines', showlegend: false, hoverinfo: 'skip' });
     }
     for (const tr of drawable) {
-      const yVals = numericValues(ds, tr.column);
+      const yVals = numericValues(ds, tr.column, order);
       const decCfg = pCfg.y1Decimals || 'auto';
       const hoverFmt = decCfg === 'auto' || tr.axis === 'y2' ? '' : `:.${decCfg}f`;
       const isLine = tr.chartType === 'line' || tr.chartType === 'area';
